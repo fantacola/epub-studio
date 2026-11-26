@@ -4,6 +4,7 @@ Manages stages, coordinates specialized agents, controls review/rework loops,
 budget caps, quality gates, and final publication approval.
 """
 import os
+import re
 import shutil
 import tempfile
 import subprocess
@@ -121,7 +122,9 @@ class PublishingDirector:
             if translate_to and translate_to not in ("none", "original", ""):
                 self.log_progress("translator", f"Literarischer Übersetzer: Übertrage Werk nach '{translate_to}'...")
                 doc_md = doc.to_markdown()
-                translated_doc_md = self.translator.translate_markdown(doc_md, target_lang=translate_to)
+                def on_trans_prog(done, total):
+                    self.log_progress("translator", f"Literarischer Übersetzer: {done}/{total} Abschnitte nach '{translate_to}' übertragen...")
+                translated_doc_md = self.translator.translate_markdown(doc_md, target_lang=translate_to, progress_callback=on_trans_prog)
                 
                 doc.metadata.language = translate_to
                 if translate_to == "de" and not doc.metadata.title.endswith("(Deutsch)"):

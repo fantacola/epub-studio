@@ -439,6 +439,78 @@
             toggleSettingsModal();
         }
 
+        let pollInterval = null;
+
+        function setStepperStage(stage) {
+            const steps = ['analyst', 'editor', 'designer', 'production', 'reviewer'];
+            const stageMap = {
+                'analyst': 0,
+                'ocr': 0,
+                'starting': 0,
+                'init': 0,
+                'editor': 1,
+                'translator': 1,
+                'rework': 1,
+                'designer': 2,
+                'production': 3,
+                'proofreader': 4,
+                'reviewer': 4,
+                'director': 4,
+                'done': 5
+            };
+
+            const activeIdx = stageMap[stage] !== undefined ? stageMap[stage] : 0;
+
+            steps.forEach((s, idx) => {
+                const el = document.getElementById(`step-${s}`);
+                if (!el) return;
+                if (idx < activeIdx) {
+                    el.className = "p-2.5 rounded-lg border border-emerald-500/40 bg-emerald-950/20 text-emerald-400 transition-all";
+                } else if (idx === activeIdx) {
+                    el.className = "p-2.5 rounded-lg border border-brand-500 bg-brand-500/20 text-brand-300 font-bold shadow-lg shadow-brand-500/20 animate-pulse transition-all";
+                } else {
+                    el.className = "p-2.5 rounded-lg border border-slate-800 bg-slate-900/60 text-slate-500 transition-all";
+                }
+            });
+        }
+
+        function startPolling(taskId) {
+            if (pollInterval) clearInterval(pollInterval);
+            
+            pollInterval = setInterval(async () => {
+                try {
+                    const res = await fetch(`/api/tasks/${taskId}`);
+                    if (!res.ok) {
+                        if (res.status === 404) return;
+                        throw new Error(`Serverfehler (${res.status})`);
+                    }
+                    const task = await res.json();
+                    
+                    if (task.stage) {
+                        setStepperStage(task.stage);
+                    }
+                    if (task.message) {
+                        document.getElementById('tracker-sub').textContent = task.message;
+                    }
+
+                    if (task.status === 'completed') {
+                        clearInterval(pollInterval);
+                        pollInterval = null;
+                        setStepperStage('done');
+                        displayResult(task.result);
+                    } else if (task.status === 'failed') {
+                        clearInterval(pollInterval);
+                        pollInterval = null;
+                        alert('Fehler: ' + (task.error || task.message || 'Unbekannter Fehler'));
+                        pubForm.classList.remove('hidden');
+                        trackerState.classList.add('hidden');
+                    }
+                } catch (err) {
+                    console.error('Polling error:', err);
+                }
+            }, 1200);
+        }
+
         // Form Submit
         pubForm.addEventListener('submit', async (e) => {
             e.preventDefault();
@@ -456,6 +528,9 @@
             pubForm.classList.add('hidden');
             trackerState.classList.remove('hidden');
             resultState.classList.add('hidden');
+            setStepperStage('starting');
+            document.getElementById('tracker-title').textContent = "Publishing Director orchestriert...";
+            document.getElementById('tracker-sub').textContent = "Dokument wird übertragen und analysiert...";
 
             try {
                 const response = await fetch('/api/convert', {
@@ -475,7 +550,13 @@
                     throw new Error(data.detail || 'Fehler beim Publishing-Workflow');
                 }
 
-                displayResult(data);
+                if (data.status === 'completed' && data.result) {
+                    displayResult(data.result);
+                } else if (data.task_id) {
+                    startPolling(data.task_id);
+                } else {
+                    displayResult(data);
+                }
 
             } catch (err) {
                 alert('Fehler: ' + err.message);
@@ -573,6 +654,7 @@
             if (!currentTaskId) return;
             trackerState.classList.remove('hidden');
             resultState.classList.add('hidden');
+            setStepperStage('rework');
             document.getElementById('tracker-title').textContent = "Publishing Director führt KI-Korrekturschleife aus...";
             document.getElementById('tracker-sub').textContent = "Mängel werden gezielt behoben, Typografie angepasst und neu validiert.";
 
@@ -588,16 +670,23 @@
                     body: formData
                 });
                 const resText = await res.text();
-                let updated;
+                let data;
                 try {
-                    updated = JSON.parse(resText);
+                    data = JSON.parse(resText);
                 } catch(e) {
                     throw new Error(resText || `Serverfehler (${res.status})`);
                 }
                 if (!res.ok) {
-                    throw new Error(updated.detail || 'Fehler bei der Nachbesserung');
+                    throw new Error(data.detail || 'Fehler bei der Nachbesserung');
                 }
-                displayResult(updated);
+
+                if (data.task_id) {
+                    startPolling(data.task_id);
+                } else if (data.status === 'completed' && data.result) {
+                    displayResult(data.result);
+                } else {
+                    displayResult(data);
+                }
             } catch(err) {
                 alert('Korrektur-Fehler: ' + err.message);
                 trackerState.classList.add('hidden');

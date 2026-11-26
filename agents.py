@@ -8,7 +8,7 @@ Specialized Publishing Agents:
 import re
 import html
 from pathlib import Path
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Callable
 
 from models import (
     CanonicalDocument,
@@ -485,14 +485,27 @@ class TranslatorAgent:
 
         return chunk
 
-    def translate_markdown(self, markdown_text: str, target_lang: str) -> str:
+    def translate_markdown(self, markdown_text: str, target_lang: str, progress_callback: Optional[Callable[[int, int], None]] = None) -> str:
         if not target_lang or target_lang in ("none", "original", ""):
             return markdown_text
         chunks = self.chunk_text(markdown_text)
         if not chunks:
             return markdown_text
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=5) as executor:
-            translated_chunks = list(executor.map(lambda c: self.translate_chunk(c, target_lang), chunks))
+        total = len(chunks)
+        completed = 0
+        results = [None] * total
 
-        return "\n\n".join(translated_chunks)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=5) as executor:
+            future_to_idx = {executor.submit(self.translate_chunk, chunk, target_lang): i for i, chunk in enumerate(chunks)}
+            for future in concurrent.futures.as_completed(future_to_idx):
+                idx = future_to_idx[future]
+                results[idx] = future.result()
+                completed += 1
+                if progress_callback:
+                    try:
+                        progress_callback(completed, total)
+                    except Exception:
+                        pass
+
+        return "\n\n".join(r for r in results if r is not None)
