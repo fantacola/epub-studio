@@ -1,0 +1,135 @@
+/* ==========================================================================
+   General Profile - Clean, Balanced Reflowable EPUB3
+   ========================================================================== */
+
+@page {
+    margin: 5pt;
+}
+
+body {
+    font-size: 1em;
+    line-height: 1.48;
+    text-align: justify;
+    -webkit-hyphens: auto;
+    -moz-hyphens: auto;
+    hyphens: auto;
+    word-wrap: break-word;
+}
+
+p {
+    margin-top: 0;
+    margin-bottom: 0.8em;
+    text-indent: 0;
+}
+
+h1, h2, h3, h4, h5, h6 {
+    font-weight: bold;
+    line-height: 1.25;
+    text-align: left;
+    page-break-after: avoid;
+    break-after: avoid;
+    hyphens: none;
+    -webkit-hyphens: none;
+}
+
+h1, .chapter-title {
+    page-break-before: always;
+    break-before: page;
+    page-break-after: avoid;
+    break-after: avoid;
+    margin-top: 2em;
+    margin-bottom: 1em;
+    padding-bottom: 0.3em;
+    font-size: 1.7em;
+    border-bottom: 1px solid rgba(150, 150, 150, 0.4);
+}
+
+h2 {
+    page-break-before: auto;
+    break-before: auto;
+    page-break-after: avoid;
+    break-after: avoid;
+    margin-top: 1.6em;
+    margin-bottom: 0.6em;
+    font-size: 1.35em;
+}
+
+h3, h4 {
+    page-break-before: auto;
+    break-before: auto;
+    page-break-after: avoid;
+    break-after: avoid;
+    margin-top: 1.2em;
+    margin-bottom: 0.5em;
+    font-size: 1.15em;
+}
+
+.heading-group {
+    page-break-inside: avoid;
+    break-inside: avoid;
+    page-break-after: avoid;
+    break-after: avoid;
+    margin-bottom: 0.6em;
+}
+
+.heading-group h1, .heading-group h2, .heading-group h3 {
+    margin-bottom: 0.3em;
+}
+
+.heading-group p {
+    margin-top: 0;
+    margin-bottom: 0;
+}
+
+img {
+    max-width: 100%;
+    height: auto;
+    display: block;
+    margin: 1.2em auto;
+    page-break-inside: avoid;
+    break-inside: avoid;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 1.4em 0;
+    font-size: 0.9em;
+    page-break-inside: auto;
+    break-inside: auto;
+}
+
+th, td {
+    border: 1px solid rgba(150, 150, 150, 0.4);
+    padding: 6px 10px;
+    text-align: left;
+    vertical-align: top;
+}
+
+th {
+    font-weight: bold;
+    background-color: rgba(150, 150, 150, 0.1);
+}
+
+blockquote {
+    margin: 1em 1.2em;
+    padding-left: 0.9em;
+    border-left: 3px solid rgba(150, 150, 150, 0.5);
+    font-style: italic;
+}
+
+ul, ol {
+    margin: 0.6em 0;
+    padding-left: 1.6em;
+}
+
+li {
+    margin-bottom: 0.25em;
+}
+
+hr {
+    border: 0;
+    height: 1px;
+    background: rgba(150, 150, 150, 0.3);
+    margin: 2em 0;
+}

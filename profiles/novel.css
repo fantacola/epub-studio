@@ -1,0 +1,97 @@
+/* ==========================================================================
+   Novel Profile - Literature / Narrative with Indented Paragraphs
+   ========================================================================== */
+
+@page {
+    margin: 5pt;
+}
+
+body {
+    font-size: 1em;
+    line-height: 1.45;
+    text-align: justify;
+    -webkit-hyphens: auto;
+    -moz-hyphens: auto;
+    hyphens: auto;
+    word-wrap: break-word;
+}
+
+/* Classic novel paragraph indentation */
+p {
+    margin-top: 0;
+    margin-bottom: 0;
+    text-indent: 1.4em;
+}
+
+/* First paragraph after heading or divider is not indented */
+h1 + p,
+h2 + p,
+h3 + p,
+h4 + p,
+.heading-group + p,
+hr + p,
+blockquote + p {
+    text-indent: 0;
+}
+
+h1, h2, h3, h4, h5, h6 {
+    font-weight: bold;
+    line-height: 1.3;
+    text-align: center;
+    page-break-after: avoid;
+    break-after: avoid;
+    hyphens: none;
+    -webkit-hyphens: none;
+}
+
+h1, .chapter-title {
+    page-break-before: always;
+    break-before: page;
+    page-break-after: avoid;
+    break-after: avoid;
+    margin-top: 2.5em;
+    margin-bottom: 1.5em;
+    font-size: 1.7em;
+}
+
+h2 {
+    page-break-before: auto;
+    break-before: auto;
+    page-break-after: avoid;
+    break-after: avoid;
+    margin-top: 1.8em;
+    margin-bottom: 0.8em;
+    font-size: 1.3em;
+}
+
+.heading-group {
+    page-break-inside: avoid;
+    break-inside: avoid;
+    page-break-after: avoid;
+    break-after: avoid;
+    margin-bottom: 1em;
+}
+
+.heading-group p {
+    text-indent: 0;
+}
+
+blockquote {
+    margin: 1.2em 2em;
+    font-style: italic;
+    text-indent: 0;
+}
+
+hr {
+    border: 0;
+    height: 1.5em;
+    text-align: center;
+    margin: 2em 0;
+}
+
+hr::before {
+    content: "❦ ❦ ❦";
+    font-size: 0.85em;
+    letter-spacing: 0.3em;
+    opacity: 0.6;
+}

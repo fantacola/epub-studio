@@ -1,0 +1,194 @@
+/* ==========================================================================
+   Cookbook Profile - Optimized for Recipes, Food Science, and Ingredient Lists
+   Reflowable EPUB3 Stylesheet
+   ========================================================================== */
+
+@page {
+    margin: 5pt;
+}
+
+body {
+    font-size: 1em;
+    line-height: 1.4;
+    text-align: justify;
+    -webkit-hyphens: auto;
+    -moz-hyphens: auto;
+    hyphens: auto;
+    word-wrap: break-word;
+}
+
+p {
+    margin-top: 0;
+    margin-bottom: 0.65em;
+    text-indent: 0;
+}
+
+/* Headings & Pagination Keep-Together */
+h1, h2, h3, h4, h5, h6 {
+    font-weight: bold;
+    line-height: 1.25;
+    text-align: left;
+    page-break-after: avoid;
+    break-after: avoid;
+    hyphens: none;
+    -webkit-hyphens: none;
+}
+
+/* Major chapters start on a new page */
+h1, .chapter-title {
+    page-break-before: always;
+    break-before: page;
+    page-break-after: avoid;
+    break-after: avoid;
+    margin-top: 1.8em;
+    margin-bottom: 0.9em;
+    padding-bottom: 0.3em;
+    font-size: 1.6em;
+    border-bottom: 1px solid rgba(150, 150, 150, 0.4);
+}
+
+/* Recipes and subsections do NOT force a page break */
+h2, .recipe-title {
+    page-break-before: auto;
+    break-before: auto;
+    page-break-after: avoid;
+    break-after: avoid;
+    margin-top: 1.4em;
+    margin-bottom: 0.5em;
+    font-size: 1.3em;
+}
+
+h3, h4 {
+    page-break-before: auto;
+    break-before: auto;
+    page-break-after: avoid;
+    break-after: avoid;
+    margin-top: 1.1em;
+    margin-bottom: 0.4em;
+    font-size: 1.1em;
+}
+
+/* Small semantic content group to keep heading with first subsequent element */
+.heading-group {
+    page-break-inside: avoid;
+    break-inside: avoid;
+    page-break-after: avoid;
+    break-after: avoid;
+    margin-bottom: 0.5em;
+}
+
+.heading-group h1,
+.heading-group h2,
+.heading-group h3,
+.heading-group h4 {
+    margin-bottom: 0.25em;
+}
+
+.heading-group p,
+.heading-group .recipe-meta {
+    margin-top: 0;
+    margin-bottom: 0;
+}
+
+/* Recipe Metadata (yield, time, notes) */
+.recipe-meta {
+    font-size: 0.9em;
+    font-style: italic;
+    opacity: 0.85;
+    margin-bottom: 0.6em;
+}
+
+/* Ingredient Lists - Compact and clean */
+ul.ingredients {
+    list-style-type: none;
+    padding-left: 0;
+    margin: 0.4em 0 0.9em 0;
+    page-break-inside: auto;
+    break-inside: auto;
+}
+
+ul.ingredients li,
+li.ingredient-item {
+    margin-top: 0.12em;
+    margin-bottom: 0.12em;
+    line-height: 1.25;
+    padding-left: 1em;
+    text-indent: -1em;
+}
+
+ul.ingredients li::before,
+li.ingredient-item::before {
+    content: "• ";
+    font-weight: bold;
+    opacity: 0.7;
+}
+
+/* Allow recipes and instructions to flow naturally across pages */
+.recipe,
+.instructions,
+div.recipe-body {
+    page-break-inside: auto;
+    break-inside: auto;
+    margin-bottom: 1.2em;
+}
+
+/* Images & Figures */
+img {
+    max-width: 100%;
+    height: auto;
+    display: block;
+    margin: 1em auto;
+    page-break-inside: avoid;
+    break-inside: avoid;
+}
+
+figure {
+    margin: 1.2em 0;
+    text-align: center;
+    page-break-inside: avoid;
+    break-inside: avoid;
+}
+
+figcaption {
+    font-size: 0.85em;
+    font-style: italic;
+    opacity: 0.8;
+    margin-top: 0.4em;
+}
+
+/* Tables - Responsive and naturally flowing */
+table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 1.2em 0;
+    font-size: 0.88em;
+    page-break-inside: auto;
+    break-inside: auto;
+}
+
+th, td {
+    border: 1px solid rgba(150, 150, 150, 0.5);
+    padding: 5px 8px;
+    text-align: left;
+    vertical-align: top;
+}
+
+th {
+    font-weight: bold;
+    background-color: rgba(150, 150, 150, 0.12);
+}
+
+/* Blockquotes & Notes */
+blockquote, .recipe-note {
+    margin: 0.8em 1em;
+    padding-left: 0.8em;
+    border-left: 3px solid rgba(150, 150, 150, 0.6);
+    font-style: italic;
+}
+
+hr {
+    border: 0;
+    height: 1px;
+    background: rgba(150, 150, 150, 0.35);
+    margin: 1.8em 0;
+}

@@ -1,0 +1,23 @@
+services:
+  pdf2epub:
+    build: .
+    container_name: pdf2epub
+    restart: unless-stopped
+    ports:
+      - "5002:5000"
+    env_file:
+      - .env
+    environment:
+      - MISTRAL_API_KEY=${MISTRAL_API_KEY:-}
+      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
+    volumes:
+      - .:/app
+      - /mnt/homeserver-data/media/books:/books
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - fantacola-net
+
+networks:
+  fantacola-net:
+    external: true
+    name: fantacola-stack_fantacola-net

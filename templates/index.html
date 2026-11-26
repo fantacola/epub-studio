@@ -1,0 +1,657 @@
+<!DOCTYPE html>
+<html lang="de" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Antigravity | Agentic Digital Publishing System</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        brand: {
+                            50: '#f0f9ff',
+                            100: '#e0f2fe',
+                            500: '#0ea5e9',
+                            600: '#0284c7',
+                            700: '#0369a1',
+                            900: '#0c4a6e',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col antialiased selection:bg-brand-500 selection:text-white">
+
+    <!-- Navbar -->
+    <header class="border-b border-slate-800 bg-slate-900/60 backdrop-blur-md sticky top-0 z-50">
+        <div class="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between">
+            <div class="flex items-center space-x-3">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-brand-600 to-indigo-600 flex items-center justify-center text-white font-bold text-xl shadow-lg shadow-brand-500/20">
+                    📚
+                </div>
+                <div>
+                    <h1 class="text-base font-bold bg-gradient-to-r from-white via-slate-200 to-slate-400 bg-clip-text text-transparent leading-none">
+                        Antigravity Publishing
+                    </h1>
+                    <p class="text-[11px] text-slate-400 mt-0.5">Agentic Digital Publishing & E-Reader Engine</p>
+                </div>
+            </div>
+            <div class="flex items-center space-x-3">
+                <button onclick="toggleSettingsModal()" class="px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-800/80 hover:bg-slate-700 text-xs text-slate-200 flex items-center space-x-2 transition">
+                    <span>⚙️</span>
+                    <span>Agenten & OpenRouter</span>
+                </button>
+                <a href="https://books.fantacola.net" target="_blank" class="px-3 py-1.5 rounded-lg border border-blue-500/30 bg-blue-500/10 hover:bg-blue-500/20 text-xs text-blue-300 font-medium flex items-center space-x-1.5 transition">
+                    <span>📖</span>
+                    <span>Calibre-Web</span>
+                </a>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Container -->
+    <main class="flex-1 max-w-5xl w-full mx-auto px-4 py-8 space-y-8">
+
+        <!-- Intro Banner -->
+        <div class="p-5 rounded-2xl bg-gradient-to-r from-slate-900 via-indigo-950/30 to-slate-900 border border-slate-800 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+            <div class="space-y-1">
+                <div class="flex items-center space-x-2">
+                    <span class="px-2 py-0.5 text-[10px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 rounded-full">Automatisierte E-Book-Redaktion</span>
+                    <span class="px-2 py-0.5 text-[10px] font-semibold bg-brand-500/20 text-brand-300 border border-brand-500/30 rounded-full">EPUBCheck 4.2.6</span>
+                </div>
+                <h2 class="text-lg font-semibold text-white">Vom PDF zum verlagsreifen E-Reader-Buch</h2>
+                <p class="text-xs text-slate-400 max-w-2xl leading-relaxed">
+                    Spezialisierte KI-Agenten (Analyst, Struktur-Editor, Art Director, Korrektor & Visueller Reviewer) analysieren Layout, ordnen Rezepte und Tabellen, eliminieren PDF-Artefakte und validieren gerenderte Seiten.
+                </p>
+            </div>
+            <div class="flex items-center space-x-2 text-xs text-slate-400">
+                <span class="inline-block w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                <span>System bereit</span>
+            </div>
+        </div>
+
+        <!-- Publishing Workflow Card -->
+        <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 shadow-xl backdrop-blur-sm space-y-6">
+            
+            <form id="pub-form" class="space-y-6">
+
+                <!-- Publishing Mode Switcher -->
+                <div>
+                    <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Publishing-Modus</label>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <label class="cursor-pointer relative flex flex-col p-3 rounded-xl border border-slate-700 hover:border-slate-600 bg-slate-800/40 has-[:checked]:border-brand-500 has-[:checked]:bg-brand-500/10 transition">
+                            <input type="radio" name="mode" value="fast" class="sr-only">
+                            <div class="flex items-center justify-between mb-1">
+                                <span class="font-bold text-sm text-slate-200">⚡ Schnell</span>
+                                <span class="text-[10px] text-slate-400">0$ API</span>
+                            </div>
+                            <p class="text-[11px] text-slate-400">Deterministische Formatierung, Pandoc EPUB, EPUBCheck. Blitzschnell.</p>
+                        </label>
+
+                        <label class="cursor-pointer relative flex flex-col p-3 rounded-xl border border-brand-500 bg-brand-500/10 has-[:checked]:border-brand-500 has-[:checked]:bg-brand-500/10 transition">
+                            <input type="radio" name="mode" value="professional" checked class="sr-only">
+                            <div class="flex items-center justify-between mb-1">
+                                <span class="font-bold text-sm text-brand-300">✨ Professional</span>
+                                <span class="text-[10px] bg-brand-500/20 text-brand-300 px-1.5 py-0.5 rounded">Empfohlen</span>
+                            </div>
+                            <p class="text-[11px] text-slate-400">Vollständiger Multi-Agenten-Workflow, E-Reader-Viewport-Review, 1 Korrekturschleife.</p>
+                        </label>
+
+                        <label class="cursor-pointer relative flex flex-col p-3 rounded-xl border border-slate-700 hover:border-slate-600 bg-slate-800/40 has-[:checked]:border-indigo-500 has-[:checked]:bg-indigo-500/10 transition">
+                            <input type="radio" name="mode" value="premium" class="sr-only">
+                            <div class="flex items-center justify-between mb-1">
+                                <span class="font-bold text-sm text-indigo-300">💎 Premium</span>
+                                <span class="text-[10px] text-indigo-300">Deep Review</span>
+                            </div>
+                            <p class="text-[11px] text-slate-400">Höchste Modellpräzision, tiefgehende visuelle Inspektion, 2 iterative Rework-Zyklen.</p>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- Drag & Drop PDF File -->
+                <div>
+                    <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Original-PDF Manuskript</label>
+                    <div id="drop-zone" class="border-2 border-dashed border-slate-700 hover:border-brand-500/60 bg-slate-950/40 rounded-xl p-8 text-center cursor-pointer transition flex flex-col items-center justify-center space-y-3">
+                        <div class="w-12 h-12 rounded-full bg-slate-800 flex items-center justify-center text-2xl text-slate-300">
+                            📄
+                        </div>
+                        <div class="space-y-1">
+                            <p class="text-sm font-medium text-slate-200">
+                                PDF-Datei hier ablegen oder <span class="text-brand-400 underline">durchsuchen</span>
+                            </p>
+                            <p class="text-xs text-slate-400">Beliebige Seitenzahl (OCR-Ergebnisse werden automatisch gehasht und gecacht)</p>
+                        </div>
+                        <input type="file" id="file-input" name="file" accept=".pdf" class="hidden">
+                        <div id="file-info" class="hidden text-xs text-emerald-400 font-semibold bg-emerald-950/40 border border-emerald-800/40 px-3 py-1.5 rounded-lg flex items-center space-x-2">
+                            <span>📎</span>
+                            <span id="file-name">datei.pdf</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Metadata & Profiles -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3">
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Buchtitel (optional)</label>
+                        <input type="text" id="title" name="title" placeholder="Aus PDF-Metadaten" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-brand-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Autor / Herausgeber</label>
+                        <input type="text" id="author" name="author" placeholder="Unbekannt" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-brand-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Typografie-Profil</label>
+                        <select id="profile" name="profile" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-brand-500">
+                            <option value="cookbook" selected>🍳 Kochbuch (Cookbook)</option>
+                            <option value="general">📖 Allgemein (General)</option>
+                            <option value="novel">📚 Roman / Belletristik (Novel)</option>
+                            <option value="technical">⚙️ Technisch / Fachbuch</option>
+                            <option value="compact">📱 Kompakt (Small Screen)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Dokumentsprache</label>
+                        <select id="lang" name="lang" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-brand-500">
+                            <option value="en" selected>🇬🇧 Englisch (Original)</option>
+                            <option value="de">🇩🇪 Deutsch</option>
+                            <option value="fr">🇫🇷 Französisch</option>
+                            <option value="it">🇮🇹 Italienisch</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-amber-300 mb-1">✨ KI-Übersetzung</label>
+                        <select id="translate-to" name="translate_to" class="w-full bg-amber-950/20 border border-amber-600/40 rounded-lg px-3 py-2 text-sm text-amber-200 font-medium focus:outline-none focus:border-amber-500">
+                            <option value="de" selected>🇩🇪 Nach Deutsch übersetzen</option>
+                            <option value="none">Keine Übersetzung (Original)</option>
+                            <option value="en">🇬🇧 Nach Englisch übersetzen</option>
+                            <option value="fr">🇫🇷 Französisch</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Toggles -->
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-slate-800/80">
+                    <div class="flex items-center space-x-2">
+                        <input type="checkbox" id="calibre-toggle" name="add_to_calibre" class="rounded border-slate-700 text-brand-500 focus:ring-0 w-4 h-4 bg-slate-800">
+                        <label for="calibre-toggle" class="text-xs text-slate-300 cursor-pointer">
+                            Automatisch in <a href="https://books.fantacola.net" target="_blank" class="text-brand-400 hover:underline">Calibre-Web</a> importieren
+                        </label>
+                    </div>
+
+                    <div class="flex items-center space-x-2 text-xs text-slate-400">
+                        <input type="checkbox" id="force-refresh" name="force_refresh" class="rounded border-slate-700 text-brand-500 focus:ring-0 w-3.5 h-3.5 bg-slate-800">
+                        <label for="force-refresh" class="cursor-pointer">OCR-Cache ignorieren</label>
+                    </div>
+                </div>
+
+                <!-- Action Button -->
+                <button type="submit" id="submit-btn" disabled class="w-full py-4 bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-500 hover:to-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-semibold rounded-xl shadow-lg shadow-brand-500/20 transition-all flex items-center justify-center space-x-2 text-sm">
+                    <span>✨ Publishing-Workflow starten</span>
+                </button>
+            </form>
+
+            <!-- Agent Progress Tracker (Active while running) -->
+            <div id="tracker-state" class="hidden py-6 space-y-6">
+                <div class="flex items-center justify-center space-x-3 text-center">
+                    <div class="animate-spin rounded-full h-8 w-8 border-3 border-brand-500 border-t-transparent"></div>
+                    <div>
+                        <h4 id="tracker-title" class="font-semibold text-slate-100 text-base">Publishing Director orchestriert...</h4>
+                        <p id="tracker-sub" class="text-xs text-slate-400">Spezialisierte Agenten analysieren und produzieren das Werk.</p>
+                    </div>
+                </div>
+
+                <!-- Stepper -->
+                <div class="grid grid-cols-2 md:grid-cols-5 gap-2 text-center text-xs">
+                    <div id="step-analyst" class="p-2.5 rounded-lg border border-slate-800 bg-slate-900/60 text-slate-400">
+                        <p class="font-semibold text-slate-300">1. Analyst</p>
+                        <p class="text-[10px]">Multimodal Layout</p>
+                    </div>
+                    <div id="step-editor" class="p-2.5 rounded-lg border border-slate-800 bg-slate-900/60 text-slate-400">
+                        <p class="font-semibold text-slate-300">2. Editor</p>
+                        <p class="text-[10px]">Canonical Model</p>
+                    </div>
+                    <div id="step-designer" class="p-2.5 rounded-lg border border-slate-800 bg-slate-900/60 text-slate-400">
+                        <p class="font-semibold text-slate-300">3. Art Director</p>
+                        <p class="text-[10px]">Typo-Spezifikation</p>
+                    </div>
+                    <div id="step-production" class="p-2.5 rounded-lg border border-slate-800 bg-slate-900/60 text-slate-400">
+                        <p class="font-semibold text-slate-300">4. Produktion</p>
+                        <p class="text-[10px]">Pandoc & EPUBCheck</p>
+                    </div>
+                    <div id="step-reviewer" class="p-2.5 rounded-lg border border-slate-800 bg-slate-900/60 text-slate-400">
+                        <p class="font-semibold text-slate-300">5. Reviewer</p>
+                        <p class="text-[10px]">E-Reader Viewport</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Result Quality Dashboard (Active on completion) -->
+            <div id="result-state" class="hidden space-y-6">
+
+                <!-- Header Card -->
+                <div class="p-5 rounded-xl border bg-slate-800/40 flex flex-col md:flex-row items-start md:items-center justify-between gap-4" id="approval-banner">
+                    <div class="flex items-center space-x-3">
+                        <span id="approval-icon" class="text-3xl">🎉</span>
+                        <div>
+                            <div class="flex items-center space-x-2">
+                                <h3 id="res-title" class="font-bold text-base text-slate-100">Buchtitel</h3>
+                                <span id="approval-pill" class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Publikationsreif genehmigt</span>
+                            </div>
+                            <p id="res-meta" class="text-xs text-slate-400 mt-1">100 Seiten • 30 Bilder • 465 KB • Profil: Cookbook</p>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center space-x-2">
+                        <button id="btn-rework" onclick="triggerRework()" class="hidden px-4 py-2.5 bg-amber-600 hover:bg-amber-500 text-white font-medium text-xs rounded-lg shadow-md transition flex items-center space-x-1.5">
+                            <span>🛠️</span>
+                            <span>KI-Korrekturschleife starten</span>
+                        </button>
+                        <a id="btn-epub-download" href="#" download class="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs rounded-lg shadow-md transition flex items-center space-x-1.5">
+                            <span>📥</span>
+                            <span>EPUB herunterladen</span>
+                        </a>
+                        <a id="btn-md-download" href="#" download class="px-3 py-2.5 bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs rounded-lg transition">
+                            <span>Quell-MD</span>
+                        </a>
+                    </div>
+                </div>
+
+                <!-- Telemetry & Metrics -->
+                <div class="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+                    <div class="p-3 bg-slate-950 border border-slate-800 rounded-xl">
+                        <span class="text-slate-400 block text-[10px]">Review-Iterationen</span>
+                        <span id="metric-iterations" class="font-bold text-slate-200 text-sm">1 Durchlauf</span>
+                    </div>
+                    <div class="p-3 bg-slate-950 border border-slate-800 rounded-xl">
+                        <span class="text-slate-400 block text-[10px]">EPUBCheck Validierung</span>
+                        <span id="metric-epubcheck" class="font-bold text-emerald-400 text-sm">Bestanden (0 Fehler)</span>
+                    </div>
+                    <div class="p-3 bg-slate-950 border border-slate-800 rounded-xl">
+                        <span class="text-slate-400 block text-[10px]">Geschätzte API-Kosten</span>
+                        <span id="metric-cost" class="font-bold text-slate-200 text-sm">$0.000</span>
+                    </div>
+                    <div class="p-3 bg-slate-950 border border-slate-800 rounded-xl">
+                        <span class="text-slate-400 block text-[10px]">Calibre-Web Bibliothek</span>
+                        <span id="metric-calibre" class="font-bold text-slate-200 text-sm">Nicht importiert</span>
+                    </div>
+                </div>
+
+                <!-- Rendered E-Reader Viewport Previews -->
+                <div id="previews-section" class="space-y-3">
+                    <div class="flex items-center justify-between">
+                        <h4 class="text-xs font-semibold uppercase tracking-wider text-slate-400">E-Reader Viewport Vorschau (Gerendert via WeasyPrint)</h4>
+                        <span class="text-[11px] text-slate-400">Verifiziertes Kindle / KOReader Seitenlayout</span>
+                    </div>
+                    <div id="previews-gallery" class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        <!-- Preview Images injected dynamically -->
+                    </div>
+                </div>
+
+                <!-- Quality Findings Table -->
+                <div class="space-y-3">
+                    <div class="flex items-center justify-between">
+                        <h4 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Korrektorat & Qualitäts-Befunde</h4>
+                        <span id="findings-count-badge" class="text-[11px] px-2 py-0.5 bg-slate-800 text-slate-300 rounded-full">0 Befunde</span>
+                    </div>
+                    <div class="overflow-x-auto border border-slate-800 rounded-xl bg-slate-950">
+                        <table class="w-full text-left text-xs">
+                            <thead class="bg-slate-900 text-slate-400 border-b border-slate-800 text-[11px]">
+                                <tr>
+                                    <th class="p-3">Schweregrad</th>
+                                    <th class="p-3">Kategorie</th>
+                                    <th class="p-3">Beschreibung</th>
+                                    <th class="p-3">Korrektur-Status</th>
+                                </tr>
+                            </thead>
+                            <tbody id="findings-table-body" class="divide-y divide-slate-800 text-slate-300">
+                                <tr>
+                                    <td colspan="4" class="p-4 text-center text-slate-500">Keine Beanstandungen gefunden.</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Back to form button -->
+                <div class="pt-2">
+                    <button type="button" onclick="resetForm()" class="text-xs text-brand-400 hover:text-brand-300 hover:underline">
+                        ← Weiteres Buch publizieren
+                    </button>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- Recent Publications History -->
+        <div class="space-y-3">
+            <h3 class="text-sm font-semibold uppercase tracking-wider text-slate-400">Vergangene Publikationen</h3>
+            <div id="history-list" class="space-y-2">
+                <div class="p-4 bg-slate-900/60 border border-slate-800 rounded-xl text-center text-xs text-slate-500">
+                    Lade Historie...
+                </div>
+            </div>
+        </div>
+
+    </main>
+
+    <!-- Settings Modal -->
+    <div id="settings-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-lg w-full p-6 space-y-5 shadow-2xl">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                <h3 class="font-bold text-base text-white">⚙️ Publishing-Agenten & OpenRouter</h3>
+                <button onclick="toggleSettingsModal()" class="text-slate-400 hover:text-white">✕</button>
+            </div>
+
+            <div class="space-y-4 text-xs">
+                <div>
+                    <label class="block font-medium text-slate-300 mb-1">OpenRouter API-Key</label>
+                    <input type="password" id="openrouter-key-input" placeholder="sk-or-v1-..." class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 font-mono focus:border-brand-500 focus:outline-none">
+                    <p class="text-[11px] text-slate-400 mt-1">Wird lokal im Browser gespeichert und für OpenRouter-Modelle verwendet.</p>
+                </div>
+
+                <div>
+                    <label class="block font-medium text-slate-300 mb-1">Maximales Budget pro Buch ($ USD)</label>
+                    <input type="number" id="budget-input" value="2.00" step="0.50" min="0.10" max="10.00" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 focus:border-brand-500 focus:outline-none">
+                </div>
+
+                <div class="p-3 bg-slate-950 rounded-lg border border-slate-800 space-y-1">
+                    <p class="font-semibold text-slate-300">Rollenkonfiguration (Standard):</p>
+                    <ul class="text-[11px] text-slate-400 space-y-0.5">
+                        <li>• <strong>Document Analyst:</strong> google/gemini-2.5-flash (Multimodal)</li>
+                        <li>• <strong>Structural Editor:</strong> google/gemini-2.5-flash</li>
+                        <li>• <strong>Art Director:</strong> google/gemini-2.5-flash</li>
+                        <li>• <strong>Visual Reviewer:</strong> google/gemini-2.5-flash (Multimodal Viewport)</li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="flex justify-end space-x-2 pt-2 border-t border-slate-800">
+                <button onclick="toggleSettingsModal()" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">Schließen</button>
+                <button onclick="saveSettings()" class="px-4 py-2 rounded-lg bg-brand-600 hover:bg-brand-500 text-xs font-semibold text-white">Speichern</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Script -->
+    <script>
+        const dropZone = document.getElementById('drop-zone');
+        const fileInput = document.getElementById('file-input');
+        const fileInfo = document.getElementById('file-info');
+        const fileName = document.getElementById('file-name');
+        const submitBtn = document.getElementById('submit-btn');
+        const pubForm = document.getElementById('pub-form');
+        const trackerState = document.getElementById('tracker-state');
+        const resultState = document.getElementById('result-state');
+        const historyList = document.getElementById('history-list');
+        let currentTaskId = null;
+
+        // Drag & Drop
+        dropZone.addEventListener('click', () => fileInput.click());
+        ['dragenter', 'dragover'].forEach(event => {
+            dropZone.addEventListener(event, (e) => {
+                e.preventDefault();
+                dropZone.classList.add('border-brand-500');
+            });
+        });
+        ['dragleave', 'drop'].forEach(event => {
+            dropZone.addEventListener(event, (e) => {
+                e.preventDefault();
+                dropZone.classList.remove('border-brand-500');
+            });
+        });
+        dropZone.addEventListener('drop', (e) => {
+            if (e.dataTransfer.files.length) {
+                fileInput.files = e.dataTransfer.files;
+                handleFileSelect();
+            }
+        });
+        fileInput.addEventListener('change', handleFileSelect);
+
+        function handleFileSelect() {
+            if (fileInput.files.length) {
+                const f = fileInput.files[0];
+                fileName.textContent = `${f.name} (${(f.size / (1024*1024)).toFixed(1)} MB)`;
+                fileInfo.classList.remove('hidden');
+                submitBtn.disabled = false;
+            }
+        }
+
+        // Settings Modal
+        function toggleSettingsModal() {
+            const modal = document.getElementById('settings-modal');
+            modal.classList.toggle('hidden');
+        }
+
+        function saveSettings() {
+            const key = document.getElementById('openrouter-key-input').value.trim();
+            const budget = document.getElementById('budget-input').value;
+            if (key) localStorage.setItem('openrouter_key', key);
+            localStorage.setItem('publishing_budget', budget);
+            toggleSettingsModal();
+        }
+
+        // Form Submit
+        pubForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            if (!fileInput.files.length) return;
+
+            const formData = new FormData(pubForm);
+            
+            // Add stored settings
+            const storedKey = localStorage.getItem('openrouter_key');
+            if (storedKey) formData.set('openrouter_key', storedKey);
+            const storedBudget = localStorage.getItem('publishing_budget');
+            if (storedBudget) formData.set('max_budget', storedBudget);
+
+            // UI state
+            pubForm.classList.add('hidden');
+            trackerState.classList.remove('hidden');
+            resultState.classList.add('hidden');
+
+            try {
+                const response = await fetch('/api/convert', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                const resText = await response.text();
+                let data;
+                try {
+                    data = JSON.parse(resText);
+                } catch (e) {
+                    throw new Error(resText || `Serverfehler (${response.status})`);
+                }
+
+                if (!response.ok) {
+                    throw new Error(data.detail || 'Fehler beim Publishing-Workflow');
+                }
+
+                displayResult(data);
+
+            } catch (err) {
+                alert('Fehler: ' + err.message);
+                pubForm.classList.remove('hidden');
+                trackerState.classList.add('hidden');
+            }
+        });
+
+        function displayResult(data) {
+            currentTaskId = data.id;
+            trackerState.classList.add('hidden');
+            resultState.classList.remove('hidden');
+
+            document.getElementById('res-title').textContent = data.title;
+            document.getElementById('res-meta').textContent = `${data.pages} Seiten • ${data.images} Abbildungen • ${data.size_kb} KB • Modus: ${data.mode ? data.mode.toUpperCase() : 'PROFESSIONAL'}`;
+            
+            document.getElementById('btn-epub-download').href = data.epub_url;
+            document.getElementById('btn-md-download').href = data.md_url;
+
+            const pill = document.getElementById('approval-pill');
+            const banner = document.getElementById('approval-banner');
+            const icon = document.getElementById('approval-icon');
+            const btnRework = document.getElementById('btn-rework');
+
+            if (data.approved) {
+                pill.textContent = "Publikationsreif genehmigt";
+                pill.className = "text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30";
+                banner.className = "p-5 rounded-xl border border-emerald-500/30 bg-emerald-950/20 flex flex-col md:flex-row items-start md:items-center justify-between gap-4";
+                icon.textContent = "🎉";
+                btnRework.classList.add('hidden');
+            } else {
+                pill.textContent = "Nachbesserung empfohlen";
+                pill.className = "text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30";
+                banner.className = "p-5 rounded-xl border border-amber-500/30 bg-amber-950/20 flex flex-col md:flex-row items-start md:items-center justify-between gap-4";
+                icon.textContent = "⚠️";
+                btnRework.classList.remove('hidden');
+            }
+
+            document.getElementById('metric-iterations').textContent = `${data.review_iterations || 1} Durchlauf/Zyklen`;
+            if (data.metrics && data.metrics.estimated_cost_usd) {
+                document.getElementById('metric-cost').textContent = `$${data.metrics.estimated_cost_usd.toFixed(4)}`;
+            } else {
+                document.getElementById('metric-cost').textContent = "$0.00 (Lokal)";
+            }
+            document.getElementById('metric-calibre').textContent = data.calibre_added ? "✅ Importiert" : "Nicht importiert";
+
+            // Render Preview Gallery
+            const gallery = document.getElementById('previews-gallery');
+            gallery.innerHTML = '';
+            if (data.preview_images && data.preview_images.length) {
+                data.preview_images.forEach(imgUrl => {
+                    gallery.innerHTML += `
+                        <div class="border border-slate-800 rounded-xl overflow-hidden bg-slate-900 shadow-lg">
+                            <img src="${imgUrl}" alt="E-Reader Vorschau" class="w-full h-auto object-cover hover:scale-105 transition duration-300">
+                        </div>
+                    `;
+                });
+                document.getElementById('previews-section').classList.remove('hidden');
+            } else {
+                document.getElementById('previews-section').classList.add('hidden');
+            }
+
+            // Findings Table
+            const tbody = document.getElementById('findings-table-body');
+            const countBadge = document.getElementById('findings-count-badge');
+            const findings = data.findings || [];
+            countBadge.textContent = `${findings.length} Befunde`;
+
+            if (findings.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="4" class="p-4 text-center text-emerald-400">✅ Alle Qualitäts-Gates bestanden. Keine Beanstandungen.</td></tr>';
+            } else {
+                tbody.innerHTML = findings.map(f => {
+                    let sevClass = "bg-slate-800 text-slate-300";
+                    if (f.severity === "critical") sevClass = "bg-rose-500/20 text-rose-300 border border-rose-500/30";
+                    else if (f.severity === "major") sevClass = "bg-amber-500/20 text-amber-300 border border-amber-500/30";
+                    else if (f.severity === "minor") sevClass = "bg-blue-500/20 text-blue-300 border border-blue-500/30";
+
+                    const statusText = f.resolved ? `<span class="text-emerald-400 font-semibold">✓ Behoben: ${f.resolution_note || ''}</span>` : `<span class="text-slate-400">Offen</span>`;
+
+                    return `
+                        <tr class="hover:bg-slate-900/40 transition">
+                            <td class="p-3"><span class="px-2 py-0.5 rounded text-[10px] font-semibold ${sevClass}">${f.severity.toUpperCase()}</span></td>
+                            <td class="p-3 font-medium text-slate-200">${f.category}</td>
+                            <td class="p-3">${f.description}${f.evidence ? `<div class="text-[10px] text-slate-400 mt-0.5 italic">${f.evidence}</div>` : ''}</td>
+                            <td class="p-3 text-[11px]">${statusText}</td>
+                        </tr>
+                    `;
+                }).join('');
+            }
+
+            loadHistory();
+        }
+
+        async function triggerRework() {
+            if (!currentTaskId) return;
+            trackerState.classList.remove('hidden');
+            resultState.classList.add('hidden');
+            document.getElementById('tracker-title').textContent = "Publishing Director führt KI-Korrekturschleife aus...";
+            document.getElementById('tracker-sub').textContent = "Mängel werden gezielt behoben, Typografie angepasst und neu validiert.";
+
+            const formData = new FormData();
+            const storedKey = localStorage.getItem('openrouter_key');
+            if (storedKey) formData.set('openrouter_key', storedKey);
+            const transSelect = document.getElementById('translate-to');
+            if (transSelect) formData.set('translate_to', transSelect.value);
+
+            try {
+                const res = await fetch(`/api/rework/${currentTaskId}`, {
+                    method: 'POST',
+                    body: formData
+                });
+                const resText = await res.text();
+                let updated;
+                try {
+                    updated = JSON.parse(resText);
+                } catch(e) {
+                    throw new Error(resText || `Serverfehler (${res.status})`);
+                }
+                if (!res.ok) {
+                    throw new Error(updated.detail || 'Fehler bei der Nachbesserung');
+                }
+                displayResult(updated);
+            } catch(err) {
+                alert('Korrektur-Fehler: ' + err.message);
+                trackerState.classList.add('hidden');
+                resultState.classList.remove('hidden');
+            }
+        }
+
+        function resetForm() {
+            resultState.classList.add('hidden');
+            pubForm.classList.remove('hidden');
+            fileInput.value = '';
+            fileInfo.classList.add('hidden');
+            submitBtn.disabled = true;
+        }
+
+        async function loadHistory() {
+            try {
+                const res = await fetch('/api/history');
+                const history = await res.json();
+                if (!history.length) {
+                    historyList.innerHTML = '<div class="p-4 bg-slate-900/60 border border-slate-800 rounded-xl text-center text-xs text-slate-500">Noch keine Publikationen durchgeführt.</div>';
+                    return;
+                }
+
+                historyList.innerHTML = history.map(item => `
+                    <div class="flex items-center justify-between p-3.5 bg-slate-900 border border-slate-800 rounded-xl hover:border-slate-700 transition">
+                        <div class="space-y-0.5">
+                            <div class="flex items-center space-x-2">
+                                <span class="font-semibold text-xs text-slate-200">${item.title}</span>
+                                ${item.approved ? '<span class="text-[9px] bg-emerald-500/20 text-emerald-300 px-1.5 py-0.5 rounded">Genehmigt</span>' : '<span class="text-[9px] bg-amber-500/20 text-amber-300 px-1.5 py-0.5 rounded">Review</span>'}
+                                ${item.cached ? '<span class="text-[9px] bg-blue-500/20 text-blue-300 px-1.5 py-0.5 rounded">Cache</span>' : ''}
+                            </div>
+                            <p class="text-[11px] text-slate-400">${item.pages} Seiten • ${item.images} Bilder • ${item.size_kb} KB • Profil: ${item.profile}</p>
+                        </div>
+                        <div class="flex items-center space-x-2">
+                            <a href="${item.epub_url}" download class="px-2.5 py-1 bg-brand-600/20 hover:bg-brand-600/30 text-brand-300 text-xs rounded font-medium border border-brand-500/30 transition">
+                                EPUB
+                            </a>
+                        </div>
+                    </div>
+                `).join('');
+            } catch (e) {
+                console.error("History load error:", e);
+            }
+        }
+
+        // Init
+        document.addEventListener('DOMContentLoaded', () => {
+            const storedKey = localStorage.getItem('openrouter_key');
+            if (storedKey) document.getElementById('openrouter-key-input').value = storedKey;
+            const storedBudget = localStorage.getItem('publishing_budget');
+            if (storedBudget) document.getElementById('budget-input').value = storedBudget;
+            loadHistory();
+        });
+    </script>
+</body>
+</html>
