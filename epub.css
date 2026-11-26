@@ -99,7 +99,8 @@ h3, h4 {
 }
 
 /* Ingredient Lists - Compact and clean */
-ul.ingredients {
+ul.ingredients,
+.recipe-container ul {
     list-style-type: none;
     padding-left: 0;
     margin: 0.4em 0 0.9em 0;
@@ -108,7 +109,8 @@ ul.ingredients {
 }
 
 ul.ingredients li,
-li.ingredient-item {
+li.ingredient-item,
+.recipe-container ul li {
     margin-top: 0.12em;
     margin-bottom: 0.12em;
     line-height: 1.25;
@@ -117,7 +119,8 @@ li.ingredient-item {
 }
 
 ul.ingredients li::before,
-li.ingredient-item::before {
+li.ingredient-item::before,
+.recipe-container ul li::before {
     content: "• ";
     font-weight: bold;
     opacity: 0.7;

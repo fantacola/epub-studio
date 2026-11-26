@@ -162,7 +162,7 @@ class CanonicalDocument(BaseModel):
             for b in section.blocks:
                 if b.type == BlockType.HEADING:
                     h_level = "#" * max(1, min(b.level or 2, 6))
-                    lines.append(f'\n<div class="heading-group">\n{h_level} {b.text}\n</div>\n')
+                    lines.append(f'\n::: {{.heading-group}}\n{h_level} {b.text}\n:::\n')
 
                 elif b.type == BlockType.PARAGRAPH:
                     if b.text:
@@ -176,33 +176,30 @@ class CanonicalDocument(BaseModel):
                         lines.append("")
 
                 elif b.type == BlockType.RECIPE:
-                    # Render structured recipe with semantic classes
-                    r_lines = ['\n<div class="recipe-container">']
+                    # Render structured recipe with semantic classes via Pandoc fenced divs
+                    r_lines = ['\n::: {.recipe-container}']
                     if b.recipe_title:
-                        r_lines.append(f'  <div class="heading-group"><h3 class="recipe-title">{html.escape(b.recipe_title)}</h3></div>')
+                        r_lines.append(f'::: {{.heading-group}}\n### {b.recipe_title}\n:::')
                     
                     if b.recipe_yield:
-                        r_lines.append(f'  <p class="recipe-yield"><strong>Ertrag / Portionen:</strong> {html.escape(b.recipe_yield)}</p>')
+                        r_lines.append(f'*Ertrag / Portionen: {b.recipe_yield}*\n')
                     
                     if b.ingredients:
-                        r_lines.append('  <ul class="ingredients">')
                         for ing in b.ingredients:
-                            r_lines.append(f'    <li class="ingredient-item">{html.escape(ing.raw_text)}</li>')
-                        r_lines.append('  </ul>')
+                            r_lines.append(f'- {ing.raw_text}')
+                        r_lines.append('')
                     
                     if b.instructions:
-                        r_lines.append('  <div class="instructions">')
                         for inst in b.instructions:
-                            r_lines.append(f'    <p>{html.escape(inst)}</p>')
-                        r_lines.append('  </div>')
+                            r_lines.append(f'{inst}\n')
                     
                     if b.recipe_notes:
-                        r_lines.append(f'  <div class="recipe-notes"><p><em>{html.escape(b.recipe_notes)}</em></p></div>')
+                        r_lines.append(f'*{b.recipe_notes}*\n')
                     
                     if b.recipe_references:
-                        r_lines.append(f'  <div class="recipe-reference"><p><small>{html.escape(b.recipe_references)}</small></p></div>')
+                        r_lines.append(f'<small>{b.recipe_references}</small>\n')
 
-                    r_lines.append('</div>\n')
+                    r_lines.append(':::\n')
                     lines.append("\n".join(r_lines))
 
                 elif b.type == BlockType.FIGURE:
@@ -244,7 +241,7 @@ class CanonicalDocument(BaseModel):
                     lines.append("\n".join(t_lines))
 
                 elif b.type == BlockType.CALLOUT:
-                    lines.append(f'\n<div class="callout">\n{b.text}\n</div>\n')
+                    lines.append(f'\n::: {{.callout}}\n{b.text}\n:::\n')
 
                 elif b.type == BlockType.REFERENCE:
                     lines.append(f'<p class="reference-item">{b.text}</p>\n')

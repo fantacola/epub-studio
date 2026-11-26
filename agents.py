@@ -409,22 +409,57 @@ class TranslatorAgent:
         self.model = model
         self.mistral_key = mistral_key or os.environ.get("MISTRAL_API_KEY", "").strip()
 
-    def chunk_text(self, text: str, max_chars: int = 3000) -> List[str]:
-        paragraphs = text.split("\n\n")
-        chunks = []
-        cur = []
-        cur_len = 0
-        for p in paragraphs:
-            p_len = len(p)
-            if cur_len + p_len > max_chars and cur:
-                chunks.append("\n\n".join(cur))
-                cur = [p]
-                cur_len = p_len
+    def chunk_text(self, text: str, max_chars: int = 2200) -> List[str]:
+        # Semantic chunking that preserves fenced divs (::: {.recipe-container}) and headings
+        lines = text.split("\n")
+        blocks = []
+        cur_block = []
+        in_fence = False
+
+        for line in lines:
+            stripped = line.strip()
+            if stripped.startswith(":::"):
+                in_fence = not in_fence
+                cur_block.append(line)
+                if not in_fence:
+                    blocks.append("\n".join(cur_block))
+                    cur_block = []
+            elif not in_fence and (stripped.startswith("# ") or stripped.startswith("## ") or stripped.startswith("### ")):
+                if cur_block:
+                    blocks.append("\n".join(cur_block))
+                    cur_block = []
+                cur_block.append(line)
+            elif not in_fence and not stripped:
+                if cur_block:
+                    blocks.append("\n".join(cur_block))
+                    cur_block = []
             else:
-                cur.append(p)
-                cur_len += p_len + 2
-        if cur:
-            chunks.append("\n\n".join(cur))
+                cur_block.append(line)
+
+        if cur_block:
+            blocks.append("\n".join(cur_block))
+
+        # Group semantic blocks up to max_chars
+        chunks = []
+        current_chunk = []
+        current_len = 0
+
+        for b in blocks:
+            b_str = b.strip()
+            if not b_str:
+                continue
+            b_len = len(b_str)
+            if current_len + b_len > max_chars and current_chunk:
+                chunks.append("\n\n".join(current_chunk))
+                current_chunk = [b_str]
+                current_len = b_len
+            else:
+                current_chunk.append(b_str)
+                current_len += b_len + 2
+
+        if current_chunk:
+            chunks.append("\n\n".join(current_chunk))
+
         return chunks
 
     def translate_chunk(self, chunk: str, target_lang_code: str) -> str:
@@ -432,7 +467,7 @@ class TranslatorAgent:
         sys_prompt = (
             f"You are a professional literary and culinary translator. Translate the markdown text into high-quality {target_lang_name}.\n"
             "STRICT REQUIREMENTS:\n"
-            "1. Strictly preserve all markdown formatting, headings (#, ##), and HTML tags like <div class=\"...\">, <ul class=\"ingredients\">, <li class=\"ingredient-item\">.\n"
+            "1. Strictly preserve all markdown formatting, headings (#, ##, ###), and fenced divs like '::: {.recipe-container}' or '::: {.heading-group}' and closing ':::'.\n"
             "2. Preserve all Markdown tables (| ... |) without changing column structure.\n"
             "3. DO NOT modify image references like ![...](img-X.jpeg).\n"
             "4. Preserve all numbers, quantities (g, kg, ml), percentages (%), and temperatures (°C, °F) accurately.\n"
@@ -449,7 +484,8 @@ class TranslatorAgent:
                         {"role": "user", "content": chunk}
                     ],
                     model=self.model,
-                    temperature=0.2
+                    temperature=0.2,
+                    max_tokens=4096
                 )
                 text = res["content"].strip()
                 if text.startswith("```"):
@@ -470,7 +506,8 @@ class TranslatorAgent:
                         {"role": "system", "content": sys_prompt},
                         {"role": "user", "content": chunk}
                     ],
-                    "temperature": 0.2
+                    "temperature": 0.2,
+                    "max_tokens": 4096
                 }
                 res = requests.post("https://api.mistral.ai/v1/chat/completions", headers=headers, json=payload, timeout=90)
                 if res.status_code == 200:
