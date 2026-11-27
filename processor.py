@@ -1,12 +1,15 @@
 """
-Deterministic Document Preprocessing, OCR Caching, and PDF Outline Extraction.
-Handles running headers/footers generically, printed TOCs, de-hyphenation,
-and cross-page paragraph merging without book-specific hardcoding.
+Deterministic Document Preprocessing, OCR Caching, PDF Text-Layer & Outline Extraction.
+Handles running headers/footers generically without ever stripping headings,
+logs removed lines, repairs hyphenation, merges cross-page paragraphs,
+and extracts nested PDF outlines and digital text layers via Poppler.
 """
+import base64
 import hashlib
 import json
 import re
 import subprocess
+import tempfile
 import xml.etree.ElementTree as ET
 from collections import Counter
 from pathlib import Path
@@ -59,73 +62,181 @@ def save_ocr_cache(file_path: Path, ocr_data: Dict[str, Any], cache_dir: Path) -
 
 
 def _normalize_hf_line(line: str) -> str:
-    cleaned = line.strip().strip("#*_").strip()
+    cleaned = line.strip().strip("*_").strip()
     cleaned = re.sub(r'\s+', ' ', cleaned).lower()
     return re.sub(r'\d+', '#', cleaned)
 
 
-def strip_running_headers_footers(pages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+HF_ALLOWED_PUNCT_RE = re.compile(
+    r'(?:page|seite|chapter|kapitel|copyright|©|rights\s+reserved|http://|https://|www\.)',
+    re.IGNORECASE,
+)
+
+
+def _is_hf_candidate(line: str) -> bool:
+    stripped = line.strip()
+    if not stripped or stripped.startswith("#"):
+        return False
+    if len(stripped) > 140:
+        return False
+    if STANDALONE_PAGE_NUM_RE.match(stripped):
+        return False
+    # Never strip prose sentences ending in terminal punctuation unless clearly metadata/URL/page label
+    if stripped.endswith((".", "!", "?")) and not HF_ALLOWED_PUNCT_RE.search(stripped):
+        return False
+    return True
+
+
+def strip_running_headers_footers_with_log(
+    pages: List[Dict[str, Any]]
+) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
     """
     Generically removes standalone page numbers and repeating running headers/footers.
-    Any normalized line occurring in the top 3 or bottom 3 non-empty lines of
-    >30% of pages (and >=3 pages) is stripped from those boundary positions.
+    Safeguards:
+    - Lines starting with '#' (headings) are NEVER counted or stripped.
+    - Only the very first and very last non-empty (non-page-number) lines of each page
+      are considered primary header/footer candidates (plus an optional 2nd line immediately
+      following a stripped primary running header).
+    - Every removed line is logged for transparency and gate auditing.
     """
     if not pages:
-        return []
-
-    page_lines: List[List[str]] = [
-        (p.get("markdown") or "").splitlines() for p in pages
-    ]
-
-    repeating_patterns = set()
-    n_pages = len(pages)
-    if n_pages >= 4:
-        candidate_counts: Counter = Counter()
-        for lines in page_lines:
-            non_empty = [l for l in lines if l.strip() and not STANDALONE_PAGE_NUM_RE.match(l.strip())]
-            boundary = non_empty[:2] + non_empty[-2:]
-            seen_on_page = set()
-            for l in boundary:
-                if len(l.strip()) > 140:
-                    continue
-                norm = _normalize_hf_line(l)
-                if len(norm) >= 4 and norm not in seen_on_page:
-                    seen_on_page.add(norm)
-                    candidate_counts[norm] += 1
-
-        threshold = max(3, int(n_pages * 0.30) + (1 if (n_pages * 0.30) % 1 > 0 else 0))
-        repeating_patterns = {
-            norm for norm, count in candidate_counts.items() if count >= threshold
+        return [], {
+            "removed_lines": [],
+            "removed_lines_count": 0,
+            "removed_patterns": [],
+            "removed_words": 0,
+            "total_raw_words": 0,
+            "removed_word_ratio": 0.0,
         }
 
-    cleaned_pages: List[Dict[str, Any]] = []
-    for page_idx, (page, lines) in enumerate(zip(pages, page_lines)):
-        non_empty_all = [idx for idx, l in enumerate(lines) if l.strip()]
-        non_empty_non_num = [
-            idx for idx in non_empty_all if not STANDALONE_PAGE_NUM_RE.match(lines[idx].strip())
+    page_lines: List[List[str]] = [(p.get("markdown") or "").splitlines() for p in pages]
+    total_raw_words = sum(len(re.findall(r'\w+', "\n".join(lines))) for lines in page_lines)
+
+    n_pages = len(pages)
+    primary_patterns = set()
+    secondary_header_patterns = set()
+
+    # Precompute boundary indices per page
+    page_boundaries: List[Dict[str, Any]] = []
+    for lines in page_lines:
+        non_empty = [idx for idx, l in enumerate(lines) if l.strip()]
+        first_idx = non_empty[0] if non_empty else None
+        last_idx = non_empty[-1] if non_empty else None
+
+        rem_indices = [
+            idx for idx in non_empty
+            if not (idx in (first_idx, last_idx) and STANDALONE_PAGE_NUM_RE.match(lines[idx].strip()))
         ]
-        boundary_num = set(non_empty_all[:2] + non_empty_all[-2:])
-        boundary_hf = set(non_empty_non_num[:2] + non_empty_non_num[-2:])
+        head1 = rem_indices[0] if rem_indices else None
+        head2 = rem_indices[1] if len(rem_indices) >= 2 else None
+        foot1 = rem_indices[-1] if rem_indices and rem_indices[-1] != head1 else None
+
+        page_boundaries.append({
+            "first_idx": first_idx,
+            "last_idx": last_idx,
+            "head1": head1,
+            "head2": head2,
+            "foot1": foot1,
+        })
+
+    if n_pages >= 4:
+        threshold = max(3, int(n_pages * 0.30) + (1 if (n_pages * 0.30) % 1 > 0 else 0))
+
+        # Pass 1: primary boundary lines (first & last non-page-number lines)
+        primary_counts: Counter = Counter()
+        for lines, b in zip(page_lines, page_boundaries):
+            seen_on_page = set()
+            for idx in (b["head1"], b["foot1"]):
+                if idx is None:
+                    continue
+                if _is_hf_candidate(lines[idx]):
+                    norm = _normalize_hf_line(lines[idx])
+                    if len(norm) >= 4 and norm not in seen_on_page:
+                        seen_on_page.add(norm)
+                        primary_counts[norm] += 1
+
+        primary_patterns = {norm for norm, count in primary_counts.items() if count >= threshold}
+
+        # Pass 2: secondary running-header line ONLY when head1 matched a primary running header
+        if primary_patterns:
+            sec_counts: Counter = Counter()
+            for lines, b in zip(page_lines, page_boundaries):
+                h1, h2 = b["head1"], b["head2"]
+                if h1 is None or h2 is None or h2 == b["foot1"]:
+                    continue
+                if _is_hf_candidate(lines[h1]) and _normalize_hf_line(lines[h1]) in primary_patterns:
+                    if _is_hf_candidate(lines[h2]):
+                        norm2 = _normalize_hf_line(lines[h2])
+                        if len(norm2) >= 4:
+                            sec_counts[norm2] += 1
+
+            secondary_header_patterns = {
+                norm for norm, count in sec_counts.items() if count >= threshold
+            }
+
+    removed_lines: List[Dict[str, Any]] = []
+    removed_words = 0
+    cleaned_pages: List[Dict[str, Any]] = []
+
+    for page_idx, (page, lines, b) in enumerate(zip(pages, page_lines, page_boundaries)):
+        page_num = page.get("page", page.get("index", page_idx + 1))
+        to_remove: Dict[int, str] = {}
+
+        # Standalone page numbers at very first / very last non-empty line
+        for idx in (b["first_idx"], b["last_idx"]):
+            if idx is not None and STANDALONE_PAGE_NUM_RE.match(lines[idx].strip()):
+                to_remove[idx] = "page_number"
+
+        # Primary running header
+        h1 = b["head1"]
+        h1_stripped = False
+        if h1 is not None and _is_hf_candidate(lines[h1]):
+            if _normalize_hf_line(lines[h1]) in primary_patterns:
+                to_remove[h1] = "header"
+                h1_stripped = True
+
+        # Optional secondary running header immediately following stripped primary header
+        h2 = b["head2"]
+        if h1_stripped and h2 is not None and h2 != b["foot1"] and _is_hf_candidate(lines[h2]):
+            if _normalize_hf_line(lines[h2]) in secondary_header_patterns:
+                to_remove[h2] = "header"
+
+        # Primary running footer
+        f1 = b["foot1"]
+        if f1 is not None and f1 not in to_remove and _is_hf_candidate(lines[f1]):
+            if _normalize_hf_line(lines[f1]) in primary_patterns:
+                to_remove[f1] = "footer"
 
         kept_lines = []
         for idx, line in enumerate(lines):
-            stripped = line.strip()
-            if idx in boundary_num and STANDALONE_PAGE_NUM_RE.match(stripped):
-                continue
-            if idx in boundary_hf and repeating_patterns and len(stripped) <= 140:
-                # Preserve the primary H1 title on the first page
-                if page_idx == 0 and stripped.startswith("# "):
-                    kept_lines.append(line)
-                    continue
-                if _normalize_hf_line(line) in repeating_patterns:
-                    continue
-            kept_lines.append(line)
+            if idx in to_remove:
+                stripped = line.strip()
+                removed_words += len(re.findall(r'\w+', stripped))
+                removed_lines.append({
+                    "page": page_num,
+                    "kind": to_remove[idx],
+                    "text": stripped,
+                })
+            else:
+                kept_lines.append(line)
 
         new_page = dict(page)
-        new_md = re.sub(r'\n{3,}', '\n\n', "\n".join(kept_lines)).strip()
-        new_page["markdown"] = new_md
+        new_page["markdown"] = re.sub(r'\n{3,}', '\n\n', "\n".join(kept_lines)).strip()
         cleaned_pages.append(new_page)
 
+    report = {
+        "removed_lines": removed_lines,
+        "removed_lines_count": len(removed_lines),
+        "removed_patterns": sorted(primary_patterns | secondary_header_patterns),
+        "removed_words": removed_words,
+        "total_raw_words": total_raw_words,
+        "removed_word_ratio": round(removed_words / max(1, total_raw_words), 4),
+    }
+    return cleaned_pages, report
+
+
+def strip_running_headers_footers(pages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    cleaned_pages, _ = strip_running_headers_footers_with_log(pages)
     return cleaned_pages
 
 
@@ -145,7 +256,6 @@ def strip_static_toc(text: str) -> str:
         p = paragraphs[i]
         lines = [l.strip() for l in p.splitlines() if l.strip()]
         if lines and STATIC_TOC_HEADER_RE.match(lines[0]):
-            # Check if remainder of this paragraph or next paragraph is a TOC table or dot-leaders
             rest_lines = lines[1:]
             is_toc_block = False
             if rest_lines:
@@ -216,7 +326,6 @@ def merge_cross_page_paragraphs(pages: List[Dict[str, Any]]) -> List[Dict[str, A
     for i in range(len(page_paras) - 1):
         if not page_paras[i]:
             continue
-        # Find the next non-empty page (typically i + 1)
         j = i + 1
         while j < len(page_paras) and not page_paras[j]:
             j += 1
@@ -255,18 +364,24 @@ def merge_cross_page_paragraphs(pages: List[Dict[str, Any]]) -> List[Dict[str, A
     return merged_pages
 
 
-def preprocess_pages(pages: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], str]:
+def preprocess_pages_with_report(
+    pages: List[Dict[str, Any]]
+) -> Tuple[List[Dict[str, Any]], str, Dict[str, Any]]:
     """
-    Runs the full deterministic preprocessing pipeline:
-    1. Generic running header/footer & page number removal
-    2. Static printed TOC removal & de-hyphenation per page
-    3. Cross-page paragraph merging
-    Returns (cleaned_pages, cleaned_source_text).
+    Runs the deterministic preprocessing pipeline and returns
+    (cleaned_pages, cleaned_source_text, report).
     """
     if not pages:
-        return [], ""
+        return [], "", {
+            "removed_lines": [],
+            "removed_lines_count": 0,
+            "removed_patterns": [],
+            "removed_words": 0,
+            "total_raw_words": 0,
+            "removed_word_ratio": 0.0,
+        }
 
-    step1 = strip_running_headers_footers(pages)
+    step1, report = strip_running_headers_footers_with_log(pages)
     step2: List[Dict[str, Any]] = []
     for p in step1:
         md = strip_static_toc(p.get("markdown") or "")
@@ -279,13 +394,18 @@ def preprocess_pages(pages: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]],
     cleaned_source_text = "\n\n".join(
         p["markdown"] for p in merged_pages if (p.get("markdown") or "").strip()
     )
-    return merged_pages, cleaned_source_text
+    return merged_pages, cleaned_source_text, report
+
+
+def preprocess_pages(pages: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], str]:
+    cleaned_pages, cleaned_source_text, _ = preprocess_pages_with_report(pages)
+    return cleaned_pages, cleaned_source_text
 
 
 def extract_pdf_outline(pdf_path: Optional[Path]) -> List[Tuple[int, str]]:
     """
-    Extracts the embedded PDF outline (bookmarks) via pdftohtml XML when available.
-    Returns a list of (level, title) tuples, or [] if no outline exists.
+    Extracts the embedded PDF outline (bookmarks) via pdftohtml XML, including
+    multi-level nested <outline> elements.
     """
     if not pdf_path or not Path(pdf_path).exists():
         return []
@@ -297,27 +417,138 @@ def extract_pdf_outline(pdf_path: Optional[Path]) -> List[Tuple[int, str]]:
             text=True,
             timeout=20,
         )
-        if res.returncode != 0 or "<outline>" not in res.stdout:
+        if res.returncode != 0:
             return []
 
-        match = re.search(r'<outline>[\s\S]*?</outline>', res.stdout)
-        if not match:
+        start = res.stdout.find("<outline>")
+        end = res.stdout.rfind("</outline>")
+        if start == -1 or end == -1 or end <= start:
             return []
 
-        root = ET.fromstring(match.group(0))
+        outline_xml = res.stdout[start:end + len("</outline>")]
+        root = ET.fromstring(outline_xml)
         outline: List[Tuple[int, str]] = []
 
         def _walk(node: ET.Element, level: int) -> None:
             for child in node:
                 if child.tag == "item":
-                    title = (child.text or "").strip()
+                    title = "".join(child.itertext()).strip()
                     if title:
                         outline.append((min(level, 4), title))
-                    _walk(child, level + 1)
+                    for sub in child:
+                        if sub.tag in ("item", "outline"):
+                            _walk(sub, level + 1)
                 elif child.tag == "outline":
-                    _walk(child, level)
+                    _walk(child, level + 1)
 
         _walk(root, 1)
         return outline
     except Exception:
         return []
+
+
+def extract_pdf_text_layer(pdf_path: Optional[Path]) -> Dict[str, Any]:
+    """
+    Extracts the embedded digital text layer from a PDF via Poppler's pdftotext.
+    Returns has_text_layer=False for scanned/image-only PDFs.
+    """
+    empty = {"has_text_layer": False, "pages": [], "full_text": "", "total_words": 0}
+    if not pdf_path or not Path(pdf_path).exists():
+        return empty
+
+    try:
+        res = subprocess.run(
+            ["pdftotext", str(pdf_path), "-"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        if res.returncode != 0:
+            return empty
+
+        raw_pages = res.stdout.split("\x0c")
+        if raw_pages and not raw_pages[-1].strip():
+            raw_pages.pop()
+
+        pages = [p.strip() for p in raw_pages]
+        full_text = "\n\n".join(p for p in pages if p)
+        total_words = len(re.findall(r'\w+', full_text))
+        avg_words = total_words / max(1, len(pages))
+        has_text_layer = total_words >= 30 and avg_words >= 10
+
+        return {
+            "has_text_layer": has_text_layer,
+            "pages": pages,
+            "full_text": full_text,
+            "total_words": total_words,
+        }
+    except Exception:
+        return empty
+
+
+def extract_digital_pdf_as_ocr_data(pdf_path: Path) -> Optional[Dict[str, Any]]:
+    """
+    Builds an OCR-compatible page structure directly from a digital PDF's embedded
+    text layer (via pdftotext) and outline bookmarks (via pdftohtml -xml),
+    avoiding unnecessary cloud OCR for native digital PDFs.
+    Returns None if the PDF lacks a sufficient text layer (e.g. scanned PDF).
+    """
+    layer = extract_pdf_text_layer(pdf_path)
+    if not layer["has_text_layer"]:
+        return None
+
+    outline = extract_pdf_outline(pdf_path)
+    outline_lookup: Dict[str, int] = {}
+    for lvl, title in outline:
+        key = re.sub(r'\s+', ' ', title.strip()).lower()
+        if key and key not in outline_lookup:
+            outline_lookup[key] = max(1, min(lvl, 4))
+
+    # Extract embedded raster images if present
+    extracted_images: List[Dict[str, Any]] = []
+    try:
+        with tempfile.TemporaryDirectory(prefix="pdfimgs_") as tmp_dir:
+            res_img = subprocess.run(
+                ["pdfimages", "-png", str(pdf_path), str(Path(tmp_dir) / "img")],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            if res_img.returncode == 0:
+                for idx, img_file in enumerate(sorted(Path(tmp_dir).glob("img-*.png"))):
+                    if img_file.stat().st_size < 1500:
+                        continue
+                    b64 = base64.b64encode(img_file.read_bytes()).decode("ascii")
+                    extracted_images.append({
+                        "id": f"img-{idx}.png",
+                        "image_base64": b64,
+                    })
+    except Exception:
+        pass
+
+    pages_out: List[Dict[str, Any]] = []
+    for idx, page_text in enumerate(layer["pages"]):
+        if outline_lookup:
+            new_lines: List[str] = []
+            for raw_line in page_text.splitlines():
+                stripped = raw_line.strip()
+                norm_line = re.sub(r'\s+', ' ', stripped).lower()
+                if norm_line in outline_lookup:
+                    lvl = outline_lookup[norm_line]
+                    new_lines.append("")
+                    new_lines.append(f"{'#' * lvl} {stripped}")
+                    new_lines.append("")
+                else:
+                    new_lines.append(raw_line)
+            md = re.sub(r'\n{3,}', '\n\n', "\n".join(new_lines)).strip()
+        else:
+            md = page_text
+
+        pages_out.append({
+            "page": idx + 1,
+            "index": idx,
+            "markdown": md,
+            "images": extracted_images if idx == 0 else [],
+        })
+
+    return {"pages": pages_out, "source": "text_layer"}

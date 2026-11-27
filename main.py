@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 
 from openrouter import DEFAULT_ROLES_MODELS, OpenRouterClient, PREMIUM_ROLES_MODELS
 from orchestrator import PublishingDirector
-from processor import compute_file_hash, get_cached_ocr, save_ocr_cache
+from processor import compute_file_hash, extract_digital_pdf_as_ocr_data, get_cached_ocr, save_ocr_cache
 
 app = FastAPI(title="Agentic Digital Publishing System")
 
@@ -166,54 +166,84 @@ def run_convert_task(
     add_to_calibre: bool,
     force_refresh: bool,
     temp_dir: Path,
+    extraction_mode: str = "mistral_ocr",
 ):
     mistral_key = get_mistral_key()
     file_id = None
     from_cache = False
+    used_extraction_mode = extraction_mode
 
     try:
-        update_task(task_id, stage="analyst", message="OCR-Textextraktion wird vorbereitet...")
+        update_task(task_id, stage="analyst", message="Textextraktion wird vorbereitet...")
         source_hash = compute_file_hash(temp_pdf)
+        cache_filename = f"{source_hash}.json"
 
-        cached_data = None
-        if not force_refresh:
-            cached_data = get_cached_ocr(temp_pdf, CACHE_DIR)
-
-        if cached_data:
-            from_cache = True
-            ocr_data = cached_data
-            update_task(task_id, stage="analyst", message=f"Verwende zwischengespeichertes OCR ({len(ocr_data.get('pages', []))} Seiten)...")
+        # Prefer local pdftotext extraction if explicitly requested or when no Mistral key is set
+        if extraction_mode == "text_layer" or not mistral_key:
+            text_cache_file = CACHE_DIR / f"{source_hash}_text.json"
+            if not force_refresh and text_cache_file.exists():
+                ocr_data = json.loads(text_cache_file.read_text(encoding="utf-8"))
+                from_cache = True
+                used_extraction_mode = "text_layer"
+                cache_filename = text_cache_file.name
+                update_task(task_id, stage="analyst", message=f"Verwende zwischengespeicherte PDF-Textebene ({len(ocr_data.get('pages', []))} Seiten)...")
+            else:
+                digital_data = extract_digital_pdf_as_ocr_data(temp_pdf)
+                if digital_data is not None:
+                    ocr_data = digital_data
+                    used_extraction_mode = "text_layer"
+                    cache_filename = text_cache_file.name
+                    text_cache_file.write_text(json.dumps(ocr_data, ensure_ascii=False), encoding="utf-8")
+                    update_task(task_id, stage="analyst", message=f"Digitale PDF-Textebene lokal extrahiert ({len(ocr_data.get('pages', []))} Seiten)...")
+                elif extraction_mode == "text_layer" and not mistral_key:
+                    raise ValueError("PDF enthält keine digitale Textebene (Scan) und MISTRAL_API_KEY fehlt.")
+                else:
+                    ocr_data = None
         else:
-            if not mistral_key:
-                raise ValueError("MISTRAL_API_KEY ist für die Dokument-Textextraktion erforderlich.")
+            ocr_data = None
 
-            update_task(task_id, stage="analyst", message="Lade PDF zu Mistral hoch...")
-            headers = {"Authorization": f"Bearer {mistral_key}"}
-            with open(temp_pdf, "rb") as f_up:
-                files_payload = {"file": (filename, f_up, "application/pdf")}
-                up_res = requests.post("https://api.mistral.ai/v1/files", headers=headers, files=files_payload, data={"purpose": "ocr"})
+        if ocr_data is None:
+            used_extraction_mode = "mistral_ocr"
+            cache_filename = f"{source_hash}.json"
+            cached_data = None
+            if not force_refresh:
+                cached_data = get_cached_ocr(temp_pdf, CACHE_DIR)
 
-            if up_res.status_code not in (200, 201):
-                raise ValueError(f"Mistral Upload fehlgeschlagen: {up_res.text}")
+            if cached_data:
+                from_cache = True
+                ocr_data = cached_data
+                update_task(task_id, stage="analyst", message=f"Verwende zwischengespeichertes OCR ({len(ocr_data.get('pages', []))} Seiten)...")
+            else:
+                if not mistral_key:
+                    raise ValueError("MISTRAL_API_KEY ist für die Dokument-Textextraktion erforderlich.")
 
-            file_id = up_res.json().get("id")
-            url_res = requests.get(f"https://api.mistral.ai/v1/files/{file_id}/url", headers=headers)
-            if url_res.status_code != 200:
-                raise ValueError(f"Mistral Signierte URL fehlgeschlagen: {url_res.text}")
-            signed_url = url_res.json().get("url")
+                update_task(task_id, stage="analyst", message="Lade PDF zu Mistral hoch...")
+                headers = {"Authorization": f"Bearer {mistral_key}"}
+                with open(temp_pdf, "rb") as f_up:
+                    files_payload = {"file": (filename, f_up, "application/pdf")}
+                    up_res = requests.post("https://api.mistral.ai/v1/files", headers=headers, files=files_payload, data={"purpose": "ocr"})
 
-            update_task(task_id, stage="analyst", message="Führe OCR & multimodale Dokumentanalyse durch...")
-            ocr_payload = {
-                "model": "mistral-ocr-latest",
-                "document": {"type": "document_url", "document_url": signed_url},
-                "include_image_base64": True,
-            }
-            ocr_res = requests.post("https://api.mistral.ai/v1/ocr", headers=headers, json=ocr_payload, timeout=600)
-            if ocr_res.status_code != 200:
-                raise ValueError(f"Mistral OCR fehlgeschlagen: {ocr_res.text}")
+                if up_res.status_code not in (200, 201):
+                    raise ValueError(f"Mistral Upload fehlgeschlagen: {up_res.text}")
 
-            ocr_data = ocr_res.json()
-            save_ocr_cache(temp_pdf, ocr_data, CACHE_DIR)
+                file_id = up_res.json().get("id")
+                url_res = requests.get(f"https://api.mistral.ai/v1/files/{file_id}/url", headers=headers)
+                if url_res.status_code != 200:
+                    raise ValueError(f"Mistral Signierte URL fehlgeschlagen: {url_res.text}")
+                signed_url = url_res.json().get("url")
+
+                update_task(task_id, stage="analyst", message="Führe OCR & multimodale Dokumentanalyse durch...")
+                ocr_payload = {
+                    "model": "mistral-ocr-latest",
+                    "document": {"type": "document_url", "document_url": signed_url},
+                    "include_image_base64": True,
+                }
+                ocr_res = requests.post("https://api.mistral.ai/v1/ocr", headers=headers, json=ocr_payload, timeout=600)
+                if ocr_res.status_code != 200:
+                    raise ValueError(f"Mistral OCR fehlgeschlagen: {ocr_res.text}")
+
+                ocr_data = ocr_res.json()
+                save_ocr_cache(temp_pdf, ocr_data, CACHE_DIR)
 
         out_task_dir = OUTPUTS_DIR / task_id
         out_task_dir.mkdir(parents=True, exist_ok=True)
@@ -268,6 +298,8 @@ def run_convert_task(
         result_entry = {
             "id": task_id,
             "source_hash": source_hash,
+            "cache_file": cache_filename,
+            "extraction_mode": used_extraction_mode,
             "filename": filename,
             "title": pub_result.get("title", book_title),
             "author": pub_result.get("author", book_author),
@@ -329,8 +361,13 @@ def run_rework_task(
 
         clean_stem = md_files[0].stem
 
+        cache_file_name = entry.get("cache_file")
         source_hash = entry.get("source_hash")
-        if source_hash:
+        if cache_file_name:
+            cache_file = CACHE_DIR / cache_file_name
+            if not cache_file.exists():
+                raise ValueError(f"OCR-Cache für Task {task_id} ({cache_file_name}) nicht gefunden.")
+        elif source_hash:
             cache_file = CACHE_DIR / f"{source_hash}.json"
             if not cache_file.exists():
                 raise ValueError(f"OCR-Cache für Task {task_id} ({source_hash[:8]}) nicht gefunden.")
@@ -418,6 +455,7 @@ async def convert_and_publish(
     translate_to: Optional[str] = Form("none"),
     add_to_calibre: Optional[bool] = Form(False),
     force_refresh: Optional[bool] = Form(False),
+    extraction_mode: Optional[str] = Form("mistral_ocr"),
 ):
     if not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Nur PDF-Dateien werden unterstützt.")
@@ -464,6 +502,7 @@ async def convert_and_publish(
             "add_to_calibre": add_to_calibre or False,
             "force_refresh": force_refresh or False,
             "temp_dir": temp_dir,
+            "extraction_mode": extraction_mode if extraction_mode in ("mistral_ocr", "text_layer") else "mistral_ocr",
         },
         daemon=True,
     )

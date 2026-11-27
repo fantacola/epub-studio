@@ -1,22 +1,30 @@
 """
-General-purpose regression test suite for the Digital Publishing System.
+General-purpose & adversarial regression test suite for the Digital Publishing System.
 No book-specific hardcoding. Tests:
 1. Lossless, sequence-preserving recipe parsing (including unitless ingredients & short steps)
 2. Multi-paragraph recipe assembly across headings and paragraphs
-3. Generic running header/footer removal (>30% page threshold with digit masking)
+3. Generic running header/footer removal & strict heading preservation (60-page stress test)
 4. Cross-page paragraph merging & de-hyphenation (including German suspended hyphens)
-5. Content coverage & reading-order gate on real Pandoc-built EPUBs
-6. Numerical integrity verification on translated EPUB text
-7. Pure Markdown serialization (zero raw HTML, proper alt texts, pipe tables)
-8. Art Director CSS compilation (line-height, font_scale, accent_color)
-9. OpenRouterClient budget enforcement (BudgetExceededError)
-10. Translation response sanitizer (intros, fences, translator notes)
-11. Real unpacked EPUB chapter rendering (VisualRenderer.render_epub_samples)
+5. Adversarial 60-recipe Quality Gate tests:
+   - 1 missing recipe (~98.4% global coverage) -> CRITICAL
+   - 3 missing recipes (~95.16% global coverage) -> CRITICAL
+   - 1 missing paragraph inside a recipe -> CRITICAL
+   - 1 changed temperature (180 -> 150 °C) with both values still elsewhere -> CRITICAL
+   - 1 changed quantity (200 g -> 20 g) with both values still elsewhere -> CRITICAL
+   - 2 chapters swapped in OPF <spine> -> CRITICAL
+6. Real WeasyPrint-generated PDF tests:
+   - 2-level nested PDF outline extraction
+   - pdftotext text layer extraction & independent ground-truth gate
+   - End-to-end local digital PDF -> EPUB pipeline (--split-level=1)
+7. Pure Markdown serialization, contextual alt texts, Art Director CSS, Budget cap,
+   Translation sanitizer, and real unpacked EPUB visual rendering.
 """
 import subprocess
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -33,18 +41,21 @@ from models import (
     Severity,
 )
 from openrouter import BudgetExceededError, OpenRouterClient
-from orchestrator import compile_book_css, sanitize_markdown_for_epub
+from orchestrator import PublishingDirector, compile_book_css, sanitize_markdown_for_epub
 from processor import (
     dehyphenate_text,
+    extract_digital_pdf_as_ocr_data,
+    extract_pdf_outline,
+    extract_pdf_text_layer,
     merge_cross_page_paragraphs,
-    preprocess_pages,
-    strip_running_headers_footers,
+    preprocess_pages_with_report,
 )
 from quality import (
     ContentIntegrityChecker,
     NumericalIntegrityChecker,
     QualityGateEvaluator,
     StructuralIntegrityChecker,
+    extract_epub_structure,
 )
 from renderer import VisualRenderer
 
@@ -86,7 +97,6 @@ class TestPublishingSystem(unittest.TestCase):
         self.assertEqual(blk.instructions, ["Alles verrühren.", "Ruhen lassen.", long_sentence])
         self.assertIsNone(blk.recipe_notes)
 
-        # Verify serialized markdown order
         doc = CanonicalDocument(metadata=self.metadata, sections=[Section(title="Rezepte", level=1, blocks=[blk])])
         md = doc.to_markdown()
         self.assertIn("- 2 Eier", md)
@@ -115,28 +125,33 @@ class TestPublishingSystem(unittest.TestCase):
         self.assertEqual(len(recipes[0].ingredients), 4)
         self.assertEqual(len(recipes[0].instructions), 2)
 
-    def test_generic_running_header_footer_removal(self):
-        """Verifies statistical removal (>30% pages with digit masking) and preservation of page 1 H1."""
-        bodies = [
-            "Erster Absatz über physikalische Grundlagen und Wärmeleitung.",
-            "Zweiter Abschnitt behandelt Kristallisation und Abkühlung.",
-            "Drittes Thema beschreibt Emulsionen und Stabilisatoren.",
-            "Viertes Kapitel erklärt Viskosität und Fließgrenzen.",
-            "Fünftes Beispiel zeigt präzise Temperaturführung.",
-            "Sechster Abschnitt fasst die Messergebnisse zusammen.",
-        ]
+    def test_header_filter_never_strips_markdown_headings_and_logs(self):
+        """
+        60 pages each starting with '## Rezept Nummer N' plus a real repeating running
+        header and page number: ALL 60 headings must survive, while headers/numbers are
+        stripped and logged in report['removed_lines'].
+        """
         pages = []
-        for p in range(1, 7):
-            header = "# Buchtitel" if p == 1 else "Mein Generisches Buch – Kapitelreihe"
-            footer = f"Seite {p} von 6"
-            pages.append({"page": p, "markdown": f"{header}\n\n{bodies[p - 1]}\n\n{footer}\n\n{p}"})
+        for p in range(1, 61):
+            pages.append({
+                "page": p,
+                "markdown": (
+                    "Mein Generisches Kochbuch\n\n"
+                    f"## Rezept Nummer {p}\n\n"
+                    f"Einleitungstext für das {p}. Gericht mit frischen Kräutern.\n\n"
+                    f"{p}"
+                ),
+            })
 
-        cleaned = strip_running_headers_footers(pages)
-        self.assertIn("# Buchtitel", cleaned[0]["markdown"])
-        for p in range(1, 6):
-            self.assertNotIn("Mein Generisches Buch", cleaned[p]["markdown"])
-            self.assertNotIn("Seite", cleaned[p]["markdown"])
-            self.assertIn(bodies[p], cleaned[p]["markdown"])
+        cleaned, _, report = preprocess_pages_with_report(pages)
+        for p in range(1, 61):
+            md = cleaned[p - 1]["markdown"]
+            self.assertIn(f"## Rezept Nummer {p}", md)
+            self.assertNotIn("Mein Generisches Kochbuch", md)
+
+        self.assertEqual(report["removed_lines_count"], 120)
+        self.assertTrue(any(item["kind"] == "header" for item in report["removed_lines"]))
+        self.assertTrue(any(item["kind"] == "page_number" for item in report["removed_lines"]))
 
     def test_dehyphenation_and_cross_page_merge(self):
         """Verifies line-break de-hyphenation, suspended hyphen preservation, and cross-page paragraph merging."""
@@ -152,7 +167,7 @@ class TestPublishingSystem(unittest.TestCase):
         self.assertIn("mitten im zweiten Abschnitt auf der nächsten Seite weitergeht.", merged[0]["markdown"])
         self.assertEqual(merged[1]["markdown"], "Ein neuer Absatz beginnt hier.")
 
-    def _build_test_epub(self, md_text: str, out_dir: Path, name: str = "test.epub") -> Path:
+    def _build_test_epub(self, md_text: str, out_dir: Path, name: str = "test.epub", split_level: int = 1) -> Path:
         md_file = out_dir / "doc.md"
         epub_file = out_dir / name
         md_file.write_text(sanitize_markdown_for_epub(md_text), encoding="utf-8")
@@ -162,7 +177,7 @@ class TestPublishingSystem(unittest.TestCase):
                 "--from=markdown-yaml_metadata_block-raw_html",
                 "--to=epub3",
                 "--toc",
-                "--split-level=2",
+                f"--split-level={split_level}",
                 "--metadata=title:Test Book",
                 "--metadata=author:Tester",
                 "--metadata=lang:de",
@@ -176,78 +191,235 @@ class TestPublishingSystem(unittest.TestCase):
         self.assertEqual(res.returncode, 0, f"Pandoc failed: {res.stderr}")
         return epub_file
 
-    def test_coverage_and_order_gate_on_real_epub(self):
-        """Verifies ContentIntegrityChecker detects missing text and reordered blocks in real EPUBs."""
-        source_md = (
-            "# Kapitel Eins\n\n"
-            "Dies ist der erste Absatz mit vielen eindeutigen Wörtern über Backkunst und Gärung.\n\n"
-            "Dies ist der zweite Absatz mit wichtigen Details zu Temperaturen und Zeiten.\n\n"
-            "Dies ist der dritte Absatz am Ende des Kapitels über das Servieren."
-        )
+    def _swap_spine_items_in_epub(self, src_epub: Path, dst_epub: Path, idx_a: int, idx_b: int) -> None:
+        with zipfile.ZipFile(src_epub, "r") as zin, zipfile.ZipFile(dst_epub, "w") as zout:
+            for item in zin.infolist():
+                data = zin.read(item.filename)
+                if item.filename.endswith(".opf"):
+                    root = ET.fromstring(data)
+                    for elem in root.iter():
+                        if elem.tag.rsplit("}", 1)[-1].lower() == "spine":
+                            children = list(elem)
+                            # Find content chapter itemrefs (skip title/nav if present)
+                            content_indices = [
+                                i for i, c in enumerate(children)
+                                if "ch" in c.attrib.get("idref", "")
+                            ]
+                            pos_a, pos_b = content_indices[idx_a], content_indices[idx_b]
+                            children[pos_a], children[pos_b] = children[pos_b], children[pos_a]
+                            for c in list(elem):
+                                elem.remove(c)
+                            for c in children:
+                                elem.append(c)
+                            break
+                    data = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+                zout.writestr(item, data)
+
+    def test_adversarial_60_recipe_gate(self):
+        """
+        Adversarial benchmark on a 60-recipe book: verifies the sharpened Quality Gate
+        catches 1 missing recipe (~98.4%), 3 missing recipes (~95.16%), 1 missing paragraph,
+        1 mutated temperature (180 -> 150 °C), 1 mutated quantity (200 g -> 20 g),
+        and 2 chapters swapped directly in the OPF <spine>.
+        """
+        recipes = []
+        for i in range(1, 61):
+            recipes.append(
+                f"# Rezept Nummer {i}\n\n"
+                f"- 200 g Mehl\n"
+                f"- 20 g Butter\n"
+                f"- 2 Eier\n\n"
+                f"Alle Zutaten für Gericht {i} sorgfältig vermengen und bei 180 °C im vorgeheizten Ofen backen.\n\n"
+                f"Danach kurz bei 150 °C fertig garen, zehn Minuten ruhen lassen und warm auf Tellern anrichten."
+            )
+        src_md = "\n\n".join(recipes)
+        dummy_doc = CanonicalDocument(metadata=self.metadata)
+
         with tempfile.TemporaryDirectory() as tmp:
             tmp_dir = Path(tmp)
-            # 1. Clean EPUB passes
-            clean_epub = self._build_test_epub(source_md, tmp_dir, "clean.epub")
-            findings_clean = ContentIntegrityChecker.verify_coverage_and_order(clean_epub, source_md)
-            self.assertEqual(len(findings_clean), 0, f"Unexpected findings: {findings_clean}")
+            clean_epub = self._build_test_epub(src_md, tmp_dir, "clean60.epub", split_level=1)
+            approved, findings = QualityGateEvaluator.evaluate(
+                doc=dummy_doc,
+                epub_path=clean_epub,
+                cleaned_source_text=src_md,
+            )
+            self.assertTrue(approved, f"Clean 60-recipe EPUB should pass: {findings}")
+            self.assertEqual(len(findings), 0, f"Unexpected findings on clean 60-recipe EPUB: {findings}")
 
-            # 2. Dropped content triggers CONTENT_COVERAGE CRITICAL
-            dropped_md = "# Kapitel Eins\n\nDies ist der erste Absatz."
-            dropped_epub = self._build_test_epub(dropped_md, tmp_dir, "dropped.epub")
-            findings_dropped = ContentIntegrityChecker.verify_coverage_and_order(dropped_epub, source_md)
-            self.assertTrue(
-                any(f.category == FindingCategory.CONTENT_COVERAGE and f.severity == Severity.CRITICAL for f in findings_dropped)
+            # 1. 1 recipe missing (~98.4% global coverage)
+            drop1_md = "\n\n".join(recipes[:29] + recipes[30:])
+            drop1_epub = self._build_test_epub(drop1_md, tmp_dir, "drop1.epub")
+            ok1, f1 = QualityGateEvaluator.evaluate(doc=dummy_doc, epub_path=drop1_epub, cleaned_source_text=src_md)
+            self.assertFalse(ok1)
+            self.assertTrue(any(f.category == FindingCategory.CONTENT_COVERAGE and f.severity == Severity.CRITICAL for f in f1))
+
+            # 2. 3 recipes missing (~95.16% global coverage)
+            drop3_md = "\n\n".join(recipes[:10] + recipes[13:])
+            drop3_epub = self._build_test_epub(drop3_md, tmp_dir, "drop3.epub")
+            ok3, f3 = QualityGateEvaluator.evaluate(doc=dummy_doc, epub_path=drop3_epub, cleaned_source_text=src_md)
+            self.assertFalse(ok3)
+            self.assertTrue(any(f.category == FindingCategory.CONTENT_COVERAGE and f.severity == Severity.CRITICAL for f in f3))
+
+            # 3. 1 paragraph missing inside recipe 15 (heading preserved)
+            mut_para = list(recipes)
+            mut_para[14] = mut_para[14].rsplit("\n\n", 1)[0]
+            drop_para_epub = self._build_test_epub("\n\n".join(mut_para), tmp_dir, "drop_para.epub")
+            ok_p, fp = QualityGateEvaluator.evaluate(doc=dummy_doc, epub_path=drop_para_epub, cleaned_source_text=src_md)
+            self.assertFalse(ok_p)
+            self.assertTrue(any(f.category == FindingCategory.CONTENT_COVERAGE and f.severity == Severity.CRITICAL for f in fp))
+
+            # 4. One temperature mutated 180 °C -> 150 °C (both values still exist in the other 59 recipes)
+            mut_temp = list(recipes)
+            mut_temp[5] = mut_temp[5].replace("180 °C", "150 °C", 1)
+            temp_epub = self._build_test_epub("\n\n".join(mut_temp), tmp_dir, "mut_temp.epub")
+            ok_t, ft = QualityGateEvaluator.evaluate(doc=dummy_doc, epub_path=temp_epub, cleaned_source_text=src_md)
+            self.assertFalse(ok_t)
+            self.assertTrue(any(f.category == FindingCategory.NUMERICAL_INTEGRITY and f.severity == Severity.CRITICAL for f in ft))
+
+            # 5. One quantity mutated 200 g -> 20 g (both values still exist in the other 59 recipes)
+            mut_qty = list(recipes)
+            mut_qty[8] = mut_qty[8].replace("200 g", "20 g", 1)
+            qty_epub = self._build_test_epub("\n\n".join(mut_qty), tmp_dir, "mut_qty.epub")
+            ok_q, fq = QualityGateEvaluator.evaluate(doc=dummy_doc, epub_path=qty_epub, cleaned_source_text=src_md)
+            self.assertFalse(ok_q)
+            self.assertTrue(any(f.category == FindingCategory.NUMERICAL_INTEGRITY and f.severity == Severity.CRITICAL for f in fq))
+
+            # 6. Two chapters swapped in OPF <spine> (content identical, order broken!)
+            swapped_epub = tmp_dir / "swapped_spine.epub"
+            self._swap_spine_items_in_epub(clean_epub, swapped_epub, 10, 20)
+            ok_s, fs = QualityGateEvaluator.evaluate(doc=dummy_doc, epub_path=swapped_epub, cleaned_source_text=src_md)
+            self.assertFalse(ok_s)
+            self.assertTrue(any(f.category == FindingCategory.READING_ORDER and f.severity == Severity.CRITICAL for f in fs))
+
+    def test_real_pdf_nested_outline_pdftotext_and_local_pipeline(self):
+        """
+        Generates a real multi-page PDF via WeasyPrint with 2-level nested bookmarks,
+        verifies nested outline extraction, pdftotext verification, and full local
+        digital-PDF -> EPUB3 conversion (--split-level=1).
+        """
+        html_src = """<!DOCTYPE html>
+        <html lang="de"><head><meta charset="utf-8" /><style>
+        @page { size: A5; margin: 15mm; }
+        h1 { bookmark-level: 1; page-break-before: always; }
+        h1.first { page-break-before: auto; }
+        h2 { bookmark-level: 2; }
+        </style></head><body>
+        <h1 class="first">Teil Eins</h1>
+        <p>Dies ist die Einführung des digitalen Kochbuchs mit ausführlichen Erklärungen zur Technik.</p>
+        <h2>Kapitel 1.1</h2>
+        <p>200 g Mehl<br/>2 Eier<br/>Salz<br/>Alles verrühren und bei 180 °C goldbraun backen.</p>
+        <h2>Kapitel 1.2</h2>
+        <p>Hier folgen weitere Grundlagen über Temperaturkontrolle und präzise Messungen bei 65 °C.</p>
+        <h1>Teil Zwei</h1>
+        <p>Im zweiten großen Abschnitt betrachten wir fortgeschrittene Zubereitungsmethoden.</p>
+        <h2>Kapitel 2.1</h2>
+        <p>500 ml Milch<br/>30 g Zucker<br/>Kurz aufkochen und drei Minuten sanft köcheln lassen.</p>
+        </body></html>"""
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            html_file = tmp_dir / "book.html"
+            pdf_file = tmp_dir / "book.pdf"
+            html_file.write_text(html_src, encoding="utf-8")
+            subprocess.run(["weasyprint", str(html_file), str(pdf_file)], check=True, capture_output=True)
+
+            # 1. Nested outline extraction
+            outline = extract_pdf_outline(pdf_file)
+            self.assertEqual(
+                outline,
+                [
+                    (1, "Teil Eins"),
+                    (2, "Kapitel 1.1"),
+                    (2, "Kapitel 1.2"),
+                    (1, "Teil Zwei"),
+                    (2, "Kapitel 2.1"),
+                ],
             )
 
-            # 3. Reordered blocks trigger READING_ORDER finding
-            reordered_md = (
-                "# Kapitel Eins\n\n"
-                "Dies ist der dritte Absatz am Ende des Kapitels über das Servieren.\n\n"
-                "Dies ist der zweite Absatz mit wichtigen Details zu Temperaturen und Zeiten.\n\n"
-                "Dies ist der erste Absatz mit vielen eindeutigen Wörtern über Backkunst und Gärung."
+            # 2. Digital text layer extraction
+            layer = extract_pdf_text_layer(pdf_file)
+            self.assertTrue(layer["has_text_layer"])
+            self.assertIn("Temperaturkontrolle", layer["full_text"])
+
+            # 3. Full local pipeline via text_layer -> EPUB
+            ocr_data = extract_digital_pdf_as_ocr_data(pdf_file)
+            self.assertIsNotNone(ocr_data)
+            out_dir = tmp_dir / "out"
+            out_dir.mkdir()
+            director = PublishingDirector(mode="fast")
+            res = director.execute_publishing_pipeline(
+                ocr_data=ocr_data,
+                title="Digitales Testbuch",
+                author="Autorin",
+                lang="de",
+                output_dir=out_dir,
+                clean_stem="digital_test",
+                profile="cookbook",
+                profiles_dir=Path(__file__).parent.parent / "profiles",
+                default_css=Path(__file__).parent.parent / "epub.css",
+                pdf_path=pdf_file,
             )
-            reordered_epub = self._build_test_epub(reordered_md, tmp_dir, "reordered.epub")
-            findings_reordered = ContentIntegrityChecker.verify_coverage_and_order(reordered_epub, source_md)
+            self.assertTrue(res["approved"], f"Real PDF pipeline should approve cleanly: {res['findings']}")
+
+            # Verify --split-level=1 splits on H1 (Teil Eins & Teil Zwei) rather than every H2
+            struct = extract_epub_structure(out_dir / "digital_test.epub")
+            self.assertLessEqual(len(struct["spine_files"]), 3)
+
+            # 4. Independent pdftotext gate catches truncation even if cleaned_source_text is missing a chapter
+            truncated_md = "# Teil Eins\n\nDies ist die Einführung des digitalen Kochbuchs."
+            trunc_epub = self._build_test_epub(truncated_md, tmp_dir, "trunc.epub")
+            pdf_findings = ContentIntegrityChecker.verify_against_pdf_text_layer(
+                trunc_epub, layer["full_text"]
+            )
             self.assertTrue(
-                any(f.category == FindingCategory.READING_ORDER for f in findings_reordered)
+                any(f.category == FindingCategory.CONTENT_COVERAGE and f.severity == Severity.CRITICAL for f in pdf_findings)
             )
 
     def test_numerical_integrity_with_translated_epub_text(self):
-        """Verifies decimal comma normalization and checking against extracted translated EPUB text."""
+        """Verifies decimal comma normalization and frequency checking against extracted translated EPUB text."""
         doc = CanonicalDocument(metadata=self.metadata)
         raw_source = "Heat solution to 65 °C and add 16 g (0.5%)."
         epub_text_ok = "Die Lösung auf 65°C erhitzen und 16 g (0,5 %) hinzufügen."
-        findings_ok = NumericalIntegrityChecker.verify_document_integrity(doc, raw_source, epub_text=epub_text_ok)
+        findings_ok = NumericalIntegrityChecker.verify_document_integrity(
+            doc, raw_source, epub_text=epub_text_ok, was_translated=True
+        )
         self.assertEqual(len(findings_ok), 0)
 
         epub_text_missing = "Die Lösung erhitzen und 16 g (0,5 %) hinzufügen."
-        findings_missing = NumericalIntegrityChecker.verify_document_integrity(doc, raw_source, epub_text=epub_text_missing)
+        findings_missing = NumericalIntegrityChecker.verify_document_integrity(
+            doc, raw_source, epub_text=epub_text_missing, was_translated=True
+        )
         self.assertTrue(any("65" in f.description for f in findings_missing))
 
-    def test_pure_markdown_no_raw_html_and_alt_text(self):
-        """Verifies CanonicalDocument.to_markdown() emits pure Pandoc Markdown with alt attributes."""
-        sec = Section(title="Kapitel", level=1)
-        sec.blocks.append(ContentBlock(
+    def test_pure_markdown_no_raw_html_and_contextual_alt_text(self):
+        """Verifies CanonicalDocument.to_markdown() emits pure Pandoc Markdown and contextual alt texts."""
+        pages = [{
+            "page": 1,
+            "markdown": "## Brotbacken\n\n![img-1.jpeg](img-1.jpeg)",
+        }]
+        doc = self.editor.transform_pages_to_canonical(pages, self.metadata)
+        doc.sections[-1].blocks.append(ContentBlock(
             type=BlockType.TABLE,
             table_headers=["Stoff", "Menge"],
             table_rows=[["Mehl | Type 405", "200 g"]],
         ))
-        sec.blocks.append(ContentBlock(
-            type=BlockType.FIGURE,
-            image_id="img-1.jpeg",
-            caption="img-1.jpeg",
-            alt_text="img-1.jpeg",
-        ))
-        doc = CanonicalDocument(metadata=self.metadata, sections=[sec])
         md = doc.to_markdown()
         self.assertNotIn("<table", md)
         self.assertNotIn("<div", md)
         self.assertNotIn("<small", md)
         self.assertIn(r"Mehl \| Type 405", md)
-        self.assertIn('![](img-1.jpeg){alt="Illustration"}', md)
+        self.assertIn('![](img-1.jpeg){alt="Abbildung: Brotbacken"}', md)
 
-        # Also check StructuralIntegrityChecker flags technical caption on block
-        findings = StructuralIntegrityChecker.verify_structure(doc)
+        # StructuralIntegrityChecker still flags explicitly bad technical captions
+        bad_doc = CanonicalDocument(
+            metadata=self.metadata,
+            sections=[Section(
+                title="Kapitel",
+                level=1,
+                blocks=[ContentBlock(type=BlockType.FIGURE, image_id="img-1.jpeg", caption="img-1.jpeg")],
+            )],
+        )
+        findings = StructuralIntegrityChecker.verify_structure(bad_doc)
         self.assertTrue(any(f.category == FindingCategory.IMAGE_CAPTION for f in findings))
 
     def test_art_director_css_compilation(self):

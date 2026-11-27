@@ -30,7 +30,7 @@ from models import (
     Severity,
 )
 from openrouter import OpenRouterClient
-from processor import extract_pdf_outline, preprocess_pages
+from processor import extract_pdf_outline, extract_pdf_text_layer, preprocess_pages_with_report
 from quality import QualityGateEvaluator
 from renderer import VisualRenderer
 
@@ -217,10 +217,18 @@ class PublishingDirector:
         work_dir = Path(tempfile.mkdtemp(prefix="pub_dir_"))
 
         try:
-            # 1. PREPROCESSING & OUTLINE EXTRACTION
+            # 1. PREPROCESSING & OUTLINE / TEXT-LAYER EXTRACTION
             self.log_progress("analyst", "Vorverarbeitung: Kopf-/Fußzeilen, Silbentrennung & Absatzübergänge bereinigen...")
-            cleaned_pages, cleaned_source_text = preprocess_pages(pages)
+            cleaned_pages, cleaned_source_text, preproc_report = preprocess_pages_with_report(pages)
+            if preproc_report["removed_lines_count"] > 0:
+                self.log_progress(
+                    "analyst",
+                    f"Vorverarbeitung: {preproc_report['removed_lines_count']} Kopf-/Fußzeilen/Seitenzahlen entfernt "
+                    f"({preproc_report['removed_word_ratio'] * 100:.1f}% der Wörter).",
+                )
             pdf_outline = extract_pdf_outline(pdf_path)
+            pdf_layer = extract_pdf_text_layer(pdf_path) if pdf_path else {"has_text_layer": False, "full_text": ""}
+            pdf_text_ref = pdf_layer["full_text"] if pdf_layer.get("has_text_layer") else None
 
             # 2. STRUCTURAL EDITING (Canonical Document Model)
             self.log_progress("editor", "Struktur-Editor: Semantisches Zwischenmodell (Canonical Document) erstellen...")
@@ -307,7 +315,7 @@ class PublishingDirector:
                     "--to=epub3",
                     "--toc",
                     "--toc-depth=2",
-                    "--split-level=2",
+                    "--split-level=1",
                     f"--metadata=title:{doc.metadata.title}",
                     f"--metadata=author:{doc.metadata.author}",
                     f"--metadata=lang:{doc.metadata.language}",
@@ -323,13 +331,16 @@ class PublishingDirector:
                 if p_res.returncode != 0:
                     raise RuntimeError(f"Pandoc EPUB-Generierung fehlgeschlagen: {p_res.stderr}")
 
-                # 5. QUALITY GATES (Coverage, Order, Numbers, Structure, EPUBCheck)
-                self.log_progress("proofreader", "Korrektorat & Qualitäts-Gates: Wortabdeckung, Reihenfolge, Zahlen & EPUBCheck prüfen...")
+                # 5. QUALITY GATES (Coverage, Spine Order, Numbers, pdftotext Ground Truth, Structure, EPUBCheck)
+                self.log_progress("proofreader", "Korrektorat & Qualitäts-Gates: Abschnittsabdeckung, Spine-Reihenfolge, Zahlen & EPUBCheck prüfen...")
                 gate_approved, findings = QualityGateEvaluator.evaluate(
                     doc=doc,
                     epub_path=final_epub,
                     cleaned_source_text=cleaned_source_text,
                     was_translated=was_translated,
+                    pdf_text_layer=pdf_text_ref,
+                    removed_hf_patterns=preproc_report.get("removed_patterns"),
+                    preprocessing_report=preproc_report,
                 )
                 if translation_findings:
                     findings.extend(translation_findings)
@@ -434,6 +445,11 @@ class PublishingDirector:
                 "findings": [f.model_dump() for f in doc.findings],
                 "review_history": self.review_history,
                 "preview_images": preview_images,
+                "preprocessing_report": {
+                    "removed_lines_count": preproc_report["removed_lines_count"],
+                    "removed_patterns": preproc_report["removed_patterns"],
+                    "removed_word_ratio": preproc_report["removed_word_ratio"],
+                },
                 "metrics": self.client.metrics.model_dump() if self.client else None,
             }
 

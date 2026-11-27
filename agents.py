@@ -429,11 +429,17 @@ class StructuralEditorAgent:
                 img_file = img_match.group(2).strip()
                 if TECH_FILENAME_RE.match(raw_caption):
                     raw_caption = ""
+                ctx_title = current_section.title.strip() if current_section and current_section.title else ""
+                contextual_alt = (
+                    f"Abbildung: {ctx_title}"
+                    if (ctx_title and ctx_title.lower() != "unbekannt")
+                    else "Illustration"
+                )
                 current_section.blocks.append(ContentBlock(
                     type=BlockType.FIGURE,
                     image_id=img_file,
                     caption=raw_caption if raw_caption else None,
-                    alt_text=raw_caption if raw_caption else "Illustration",
+                    alt_text=raw_caption if raw_caption else contextual_alt,
                     source_ref=SourceReference(page_num=page_num),
                 ))
                 i += 1
