@@ -46,7 +46,7 @@ class DocumentAnalystAgent:
         # Check for comparison / composite figures (e.g., "with pictures" / before-after)
         if "enhanced with pictures" in page_md.lower() or "with pictures?" in page_md.lower():
             is_composite = True
-            composite_notes.append("Beispielabbildung für Rezeptfotografie / Vergleichsillustration (kein separates Buchrezept)")
+            composite_notes.append("Demonstration figure / layout example")
 
         # If LLM is available and page has complex elements / images, enhance with multimodal check
         if self.client and self.client.has_key() and (is_composite or "img-" in page_md):
@@ -192,15 +192,13 @@ class StructuralEditorAgent:
 
             # Check if this page contains composite illustration (e.g. Page 7 demo)
             if "enhanced with pictures" in clean_md.lower() and "foamed garlic oil" in clean_md.lower():
-                # Treat the demonstration figure as a single composite figure
+                # Treat the demonstration figure as a single composite figure with original caption
                 comp_block = ContentBlock(
                     type=BlockType.FIGURE,
                     image_id="img-2.jpeg",
-                    caption="Beispiel für Rezeptillustration: Foamed garlic oil (Foto von Chad Galliano)",
+                    caption="Photo by Chad Galliano",
                     is_composite_figure=True,
-                    composite_subcomponents=[
-                        "Vergleichsdemonstration: Rezeptur 'Foamed garlic oil' (200 g roasted garlic olive oil, 16 g mono-/diglycerides) mit und ohne Bildbegleitung."
-                    ],
+                    composite_subcomponents=[],
                     source_ref=SourceReference(page_num=page_num)
                 )
                 current_section.blocks.append(comp_block)
@@ -398,6 +396,57 @@ LANG_MAP = {
     "es": "Spanish"
 }
 
+def clean_translation_response(text: str) -> str:
+    """
+    Cleans raw LLM translation responses by stripping markdown fences,
+    conversational intros/outros, translator notes, and AI chatter.
+    """
+    text = text.strip()
+    if not text:
+        return ""
+
+    intro_pattern = re.compile(
+        r'^[\*_]?(?:Here (?:is|are)|Here\'s|Sure|Certainly|Hier (?:ist|sind)|Nachfolgend|Im Folgenden|Die Übersetzung|Übersetzung ins|Anbei).*?:\s*$',
+        re.IGNORECASE
+    )
+    outro_pattern = re.compile(
+        r'^[\*_]?(?:Hope this helps|Ich hoffe|Let me know|Geben Sie Bescheid|Anmerkung des Übersetzers|Hinweis des Übersetzers|Translator\'?s note).*$',
+        re.IGNORECASE
+    )
+    note_pattern = re.compile(
+        r'^[\*_]?(?:Anmerkung des Übersetzers|Hinweis des Übersetzers|Translator\'?s note):?.*[\*_]?$',
+        re.IGNORECASE
+    )
+
+    lines = [l for l in text.splitlines()]
+
+    # Strip conversational intro lines from top
+    while lines and (not lines[0].strip() or intro_pattern.match(lines[0].strip())):
+        lines.pop(0)
+
+    # Strip conversational outro lines or notes from bottom
+    while lines and (not lines[-1].strip() or outro_pattern.match(lines[-1].strip())):
+        lines.pop()
+
+    # Strip markdown fence lines if LLM wrapped in ``` or ```markdown
+    if lines and lines[0].strip().startswith("```"):
+        lines.pop(0)
+    while lines and (not lines[-1].strip() or lines[-1].strip().startswith("```") or outro_pattern.match(lines[-1].strip())):
+        lines.pop()
+
+    # Repeat intro cleanup in case intro was inside fence
+    while lines and (not lines[0].strip() or intro_pattern.match(lines[0].strip())):
+        lines.pop(0)
+
+    # Filter inline translator notes / agent disclaimers
+    cleaned_lines = []
+    for l in lines:
+        if note_pattern.match(l.strip()):
+            continue
+        cleaned_lines.append(l)
+
+    return "\n".join(cleaned_lines).strip()
+
 class TranslatorAgent:
     """
     Literary & Technical Translator Agent.
@@ -472,7 +521,8 @@ class TranslatorAgent:
             "3. DO NOT modify image references like ![...](img-X.jpeg).\n"
             "4. Preserve all numbers, quantities (g, kg, ml), percentages (%), and temperatures (°C, °F) accurately.\n"
             "5. Translate culinary terms, ingredient names, and instructions naturally into fluent {target_lang_name}.\n"
-            "6. Output ONLY the translated text without commentary or code fences."
+            "6. Output ONLY the translated text without commentary, conversational preamble, translator notes, or code fences.\n"
+            "7. STRICT FIDELITY: Translate ONLY the provided text. Never explain, expand, add examples, or invent new content or recipes."
         )
 
         # 1. Try OpenRouter if client is configured
@@ -484,15 +534,10 @@ class TranslatorAgent:
                         {"role": "user", "content": chunk}
                     ],
                     model=self.model,
-                    temperature=0.2,
+                    temperature=0.1,
                     max_tokens=4096
                 )
-                text = res["content"].strip()
-                if text.startswith("```"):
-                    lines = text.splitlines()
-                    if len(lines) >= 2 and lines[-1].strip() == "```":
-                        text = "\n".join(lines[1:-1]).strip()
-                return text
+                return clean_translation_response(res["content"])
             except Exception as e:
                 print(f"[TranslatorAgent] OpenRouter translation error, trying Mistral fallback: {e}")
 
@@ -506,17 +551,13 @@ class TranslatorAgent:
                         {"role": "system", "content": sys_prompt},
                         {"role": "user", "content": chunk}
                     ],
-                    "temperature": 0.2,
+                    "temperature": 0.1,
                     "max_tokens": 4096
                 }
                 res = requests.post("https://api.mistral.ai/v1/chat/completions", headers=headers, json=payload, timeout=90)
                 if res.status_code == 200:
-                    text = res.json()["choices"][0]["message"]["content"].strip()
-                    if text.startswith("```"):
-                        lines = text.splitlines()
-                        if len(lines) >= 2 and lines[-1].strip() == "```":
-                            text = "\n".join(lines[1:-1]).strip()
-                    return text
+                    text = res.json()["choices"][0]["message"]["content"]
+                    return clean_translation_response(text)
             except Exception as e:
                 print(f"[TranslatorAgent] Mistral translation fallback error: {e}")
 

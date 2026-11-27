@@ -25,7 +25,7 @@ from models import (
     FindingCategory
 )
 from quality import NumericalIntegrityChecker, StructuralIntegrityChecker, QualityGateEvaluator
-from agents import StructuralEditorAgent
+from agents import StructuralEditorAgent, clean_translation_response
 
 class TestPublishingSystem(unittest.TestCase):
     def setUp(self):
@@ -60,6 +60,10 @@ class TestPublishingSystem(unittest.TestCase):
         composite_figures = [b for b in all_blocks if b.type == BlockType.FIGURE and b.is_composite_figure]
         self.assertEqual(len(composite_figures), 1, "Page 7 should generate exactly 1 composite figure.")
         self.assertIn("img-2.jpeg", composite_figures[0].image_id)
+
+        # Verify no agent/developer commentary leaked into the caption or subcomponents
+        self.assertEqual(composite_figures[0].caption, "Photo by Chad Galliano")
+        self.assertEqual(len(composite_figures[0].composite_subcomponents or []), 0)
 
         # Verify it didn't create duplicate recipe blocks
         recipe_blocks = [b for b in all_blocks if b.type == BlockType.RECIPE]
@@ -114,6 +118,25 @@ class TestPublishingSystem(unittest.TestCase):
         self.assertEqual(len(recipe_block.ingredients), 3)
         self.assertEqual(recipe_block.ingredients[0].quantity, "500 g")
         self.assertEqual(recipe_block.ingredients[0].name, "Schlagsahne")
+
+    def test_clean_translation_response(self):
+        """Verifies stripping of conversational intros, fences, and translator notes."""
+        raw_llm_text = (
+            "Here is the German translation:\n"
+            "```markdown\n"
+            "### Zitronen-Gelee\n"
+            "- 200 ml Zitronensaft\n"
+            "- 2 g Agar\n\n"
+            "Saft mit Agar aufkochen.\n"
+            "```\n"
+            "*Anmerkung des Übersetzers: Die Temperatur wurde beibehalten.*"
+        )
+        cleaned = clean_translation_response(raw_llm_text)
+        self.assertNotIn("Here is the German translation", cleaned)
+        self.assertNotIn("```", cleaned)
+        self.assertNotIn("Anmerkung des Übersetzers", cleaned)
+        self.assertIn("### Zitronen-Gelee", cleaned)
+        self.assertIn("- 200 ml Zitronensaft", cleaned)
 
 if __name__ == "__main__":
     unittest.main()

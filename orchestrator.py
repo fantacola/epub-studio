@@ -78,6 +78,14 @@ def sanitize_markdown_for_epub(md_text: str) -> str:
         if opens > closes:
             balanced_text += '\n' + f'</{tag}>\n' * (opens - closes)
 
+    # 5. Filter any residual internal agent commentary lines or translator meta-notes
+    agent_comment_patterns = [
+        re.compile(r'^\s*\*?(?:Vergleichsdemonstration|Beispielabbildung für Rezeptfotografie|Beispiel für Rezeptillustration).*?\*?\s*$', re.MULTILINE | re.IGNORECASE),
+        re.compile(r'^\s*\*?(?:Anmerkung des Übersetzers|Hinweis des Übersetzers|Translator\'?s note):?.*?\*?\s*$', re.MULTILINE | re.IGNORECASE),
+    ]
+    for pat in agent_comment_patterns:
+        balanced_text = pat.sub('', balanced_text)
+
     return balanced_text
 
 

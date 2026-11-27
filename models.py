@@ -213,7 +213,8 @@ class CanonicalDocument(BaseModel):
                         ]
                         if b.composite_subcomponents:
                             for sub in b.composite_subcomponents:
-                                fig_md.append(f'\n*{sub}*')
+                                if not any(w in sub.lower() for w in ["vergleichsdemonstration", "beispielabbildung", "interne notiz"]):
+                                    fig_md.append(f'\n*{sub}*')
                         fig_md.append(':::\n')
                         lines.append("\n".join(fig_md))
                     else:
