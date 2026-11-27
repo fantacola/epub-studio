@@ -2,17 +2,9 @@
    Novel Profile - Literature / Narrative with Indented Paragraphs
    ========================================================================== */
 
-@page {
-    margin: 5pt;
-}
-
 body {
     font-size: 1em;
     line-height: 1.45;
-    text-align: justify;
-    -webkit-hyphens: auto;
-    -moz-hyphens: auto;
-    hyphens: auto;
     word-wrap: break-word;
 }
 
@@ -76,10 +68,26 @@ h2 {
     text-indent: 0;
 }
 
-blockquote {
+blockquote, .recipe-note {
     margin: 1.2em 2em;
     font-style: italic;
     text-indent: 0;
+}
+
+.recipe-ref, .reference-item {
+    font-size: 0.85em;
+    opacity: 0.85;
+    text-indent: 0;
+}
+
+.table-container {
+    width: 100%;
+    overflow-x: auto;
+}
+
+.page-break {
+    page-break-before: always;
+    break-before: page;
 }
 
 hr {

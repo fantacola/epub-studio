@@ -5,13 +5,25 @@ Represents the publication structure semantically with full traceability to sour
 from enum import Enum
 from typing import List, Optional, Dict, Any
 from pydantic import BaseModel, Field
+import re
 import uuid
-import html
+
+TECH_FILENAME_RE = re.compile(r'^img-\d+\.(?:jpe?g|png|webp)$', re.IGNORECASE)
+
+
+def _is_technical_filename(text: Optional[str]) -> bool:
+    return bool(text and TECH_FILENAME_RE.match(text.strip()))
+
+
+def _clean_table_cell(cell: str) -> str:
+    return re.sub(r'\s+', ' ', (cell or "").replace("|", r"\|")).strip()
+
 
 class Severity(str, Enum):
     CRITICAL = "critical"
     MAJOR = "major"
     MINOR = "minor"
+
 
 class FindingCategory(str, Enum):
     TECHNICAL = "technical"
@@ -19,11 +31,13 @@ class FindingCategory(str, Enum):
     HEADING_HIERARCHY = "heading_hierarchy"
     READING_ORDER = "reading_order"
     NUMERICAL_INTEGRITY = "numerical_integrity"
+    CONTENT_COVERAGE = "content_coverage"
     IMAGE_CAPTION = "image_caption"
     RECIPE_STRUCTURE = "recipe_structure"
     PAGINATION = "pagination"
     VISUAL_QUALITY = "visual_quality"
     ARTIFACT_REMOVAL = "artifact_removal"
+
 
 class QualityFinding(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4())[:8])
@@ -36,10 +50,12 @@ class QualityFinding(BaseModel):
     resolved: bool = False
     resolution_note: Optional[str] = None
 
+
 class SourceReference(BaseModel):
     page_num: int
     bbox: Optional[List[float]] = None
     raw_snippet: Optional[str] = None
+
 
 class IngredientItem(BaseModel):
     raw_text: str
@@ -47,6 +63,7 @@ class IngredientItem(BaseModel):
     unit: Optional[str] = None
     name: str
     note: Optional[str] = None
+
 
 class BlockType(str, Enum):
     HEADING = "heading"
@@ -59,16 +76,17 @@ class BlockType(str, Enum):
     REFERENCE = "reference"
     PAGE_BREAK = "page_break"
 
+
 class ContentBlock(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4())[:8])
     type: BlockType
     text: Optional[str] = None
-    level: Optional[int] = 1 # for headings
-    
+    level: Optional[int] = 1  # for headings
+
     # Lists
     items: Optional[List[str]] = None
     is_ordered: bool = False
-    
+
     # Recipes
     recipe_title: Optional[str] = None
     recipe_yield: Optional[str] = None
@@ -77,23 +95,26 @@ class ContentBlock(BaseModel):
     recipe_notes: Optional[str] = None
     recipe_variations: Optional[List[str]] = None
     recipe_references: Optional[str] = None
-    
+    recipe_elements: Optional[List[Dict[str, Any]]] = None
+
     # Tables
     table_headers: Optional[List[str]] = None
     table_rows: Optional[List[List[str]]] = None
-    
+
     # Figures & Illustrations
     image_id: Optional[str] = None
     image_path: Optional[str] = None
     caption: Optional[str] = None
+    alt_text: Optional[str] = None
     is_composite_figure: bool = False
     composite_subcomponents: Optional[List[str]] = None
-    
+
     # Metadata & Quality
     source_ref: Optional[SourceReference] = None
     confidence: float = 1.0
     css_classes: List[str] = Field(default_factory=list)
     metadata: Dict[str, Any] = Field(default_factory=dict)
+
 
 class Section(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4())[:8])
@@ -101,14 +122,16 @@ class Section(BaseModel):
     level: int = 1
     blocks: List[ContentBlock] = Field(default_factory=list)
 
+
 class DesignSpecification(BaseModel):
-    profile: str = "cookbook" # cookbook, general, novel, technical, compact
+    profile: str = "cookbook"  # cookbook, general, novel, technical, compact
     font_scale: float = 1.0
     line_height: float = 1.45
     heading_style: str = "modern"
     keep_together_rules: bool = True
     accent_color: Optional[str] = None
     custom_css: Optional[str] = None
+
 
 class PublicationMetadata(BaseModel):
     title: str
@@ -120,12 +143,13 @@ class PublicationMetadata(BaseModel):
     total_images: int = 0
     identifier: Optional[str] = None
 
+
 class CanonicalDocument(BaseModel):
     metadata: PublicationMetadata
     design: DesignSpecification = Field(default_factory=DesignSpecification)
     sections: List[Section] = Field(default_factory=list)
     findings: List[QualityFinding] = Field(default_factory=list)
-    raw_ocr_pages: List[Dict[str, Any]] = Field(default_factory=list) # Immutable raw OCR
+    raw_ocr_pages: List[Dict[str, Any]] = Field(default_factory=list)  # Immutable raw OCR
 
     def get_all_blocks(self) -> List[ContentBlock]:
         blocks = []
@@ -150,8 +174,8 @@ class CanonicalDocument(BaseModel):
 
     def to_markdown(self) -> str:
         """
-        Converts the canonical document into clean, semantic Markdown with HTML enhancements
-        for reflowable EPUB generation via Pandoc.
+        Converts the canonical document into pure, semantic Pandoc Markdown
+        with fenced divs and native pipe tables (zero raw HTML) for EPUB3.
         """
         lines = []
 
@@ -161,6 +185,8 @@ class CanonicalDocument(BaseModel):
 
             for b in section.blocks:
                 if b.type == BlockType.HEADING:
+                    if not (b.text and b.text.strip()):
+                        continue
                     h_level = "#" * max(1, min(b.level or 2, 6))
                     lines.append(f'\n::: {{.heading-group}}\n{h_level} {b.text}\n:::\n')
 
@@ -176,78 +202,107 @@ class CanonicalDocument(BaseModel):
                         lines.append("")
 
                 elif b.type == BlockType.RECIPE:
-                    # Render structured recipe with semantic classes via Pandoc fenced divs
                     r_lines = ['\n::: {.recipe-container}']
                     if b.recipe_title:
                         r_lines.append(f'::: {{.heading-group}}\n### {b.recipe_title}\n:::')
-                    
+
                     if b.recipe_yield:
                         r_lines.append(f'*Ertrag / Portionen: {b.recipe_yield}*\n')
-                    
-                    if b.ingredients:
-                        for ing in b.ingredients:
-                            r_lines.append(f'- {ing.raw_text}')
-                        r_lines.append('')
-                    
-                    if b.instructions:
-                        for inst in b.instructions:
-                            r_lines.append(f'{inst}\n')
-                    
-                    if b.recipe_notes:
-                        r_lines.append(f'*{b.recipe_notes}*\n')
-                    
-                    if b.recipe_references:
-                        r_lines.append(f'<small>{b.recipe_references}</small>\n')
+
+                    if b.recipe_elements:
+                        for elem in b.recipe_elements:
+                            kind = elem.get("kind")
+                            if kind == "ingredients":
+                                items = elem.get("items") or []
+                                for item in items:
+                                    r_lines.append(f'- {item}')
+                                if items:
+                                    r_lines.append('')
+                            elif kind == "instruction":
+                                text = elem.get("text", "").strip()
+                                if text:
+                                    r_lines.append(f'{text}\n')
+                            elif kind == "note":
+                                text = elem.get("text", "").strip()
+                                if text:
+                                    r_lines.append(f'::: {{.recipe-note}}\n{text}\n:::\n')
+                            elif kind == "reference":
+                                text = elem.get("text", "").strip()
+                                if text:
+                                    r_lines.append(f'::: {{.recipe-ref}}\n{text}\n:::\n')
+                    else:
+                        if b.ingredients:
+                            for ing in b.ingredients:
+                                r_lines.append(f'- {ing.raw_text}')
+                            r_lines.append('')
+
+                        if b.instructions:
+                            for inst in b.instructions:
+                                r_lines.append(f'{inst}\n')
+
+                        if b.recipe_notes:
+                            r_lines.append(f'::: {{.recipe-note}}\n{b.recipe_notes}\n:::\n')
+
+                        if b.recipe_references:
+                            r_lines.append(f'::: {{.recipe-ref}}\n{b.recipe_references}\n:::\n')
 
                     r_lines.append(':::\n')
                     lines.append("\n".join(r_lines))
 
                 elif b.type == BlockType.FIGURE:
                     img_ref = b.image_id or b.image_path or ""
-                    caption_text = b.caption or ""
-                    
+                    clean_caption = (b.caption or "").strip()
+                    if _is_technical_filename(clean_caption):
+                        clean_caption = ""
+
+                    if clean_caption:
+                        img_md = f'![{clean_caption}]({img_ref})'
+                    else:
+                        alt = (b.alt_text or "").strip()
+                        if not alt or _is_technical_filename(alt):
+                            alt = "Illustration"
+                        alt_escaped = alt.replace('"', '&quot;')
+                        img_md = f'![]({img_ref}){{alt="{alt_escaped}"}}'
+
                     if b.is_composite_figure:
-                        fig_md = [
-                            '\n::: {.composite-figure}',
-                            f'![{caption_text}]({img_ref})'
-                        ]
+                        fig_md = ['\n::: {.composite-figure}', img_md]
                         if b.composite_subcomponents:
                             for sub in b.composite_subcomponents:
-                                if not any(w in sub.lower() for w in ["vergleichsdemonstration", "beispielabbildung", "interne notiz"]):
+                                if not any(w in sub.lower() for w in ("vergleichsdemonstration", "beispielabbildung", "interne notiz")):
                                     fig_md.append(f'\n*{sub}*')
                         fig_md.append(':::\n')
                         lines.append("\n".join(fig_md))
                     else:
-                        if caption_text:
-                            lines.append(f'\n![{caption_text}]({img_ref})\n')
-                        else:
-                            lines.append(f'\n![]({img_ref})\n')
+                        lines.append(f'\n{img_md}\n')
 
                 elif b.type == BlockType.TABLE:
-                    t_lines = ['\n<div class="table-container">\n<table class="book-table">']
-                    if b.table_headers:
-                        t_lines.append("  <thead><tr>")
-                        for h in b.table_headers:
-                            t_lines.append(f"    <th>{html.escape(h)}</th>")
-                        t_lines.append("  </tr></thead>")
-                    if b.table_rows:
-                        t_lines.append("  <tbody>")
-                        for row in b.table_rows:
-                            t_lines.append("    <tr>")
-                            for cell in row:
-                                t_lines.append(f"      <td>{html.escape(cell)}</td>")
-                            t_lines.append("    </tr>")
-                        t_lines.append("  </tbody>")
-                    t_lines.append("</table>\n</div>\n")
-                    lines.append("\n".join(t_lines))
+                    headers = list(b.table_headers or [])
+                    rows = [list(r) for r in (b.table_rows or [])]
+                    num_cols = max([len(headers)] + [len(r) for r in rows] + [0])
+                    if num_cols > 0:
+                        if not headers:
+                            headers = [""] * num_cols
+                        elif len(headers) < num_cols:
+                            headers.extend([""] * (num_cols - len(headers)))
+
+                        t_lines = ['\n::: {.table-container}']
+                        t_lines.append("| " + " | ".join(_clean_table_cell(h) for h in headers[:num_cols]) + " |")
+                        t_lines.append("| " + " | ".join("---" for _ in range(num_cols)) + " |")
+                        for row in rows:
+                            padded = row[:num_cols] + [""] * max(0, num_cols - len(row))
+                            t_lines.append("| " + " | ".join(_clean_table_cell(c) for c in padded) + " |")
+                        t_lines.append(":::\n")
+                        lines.append("\n".join(t_lines))
 
                 elif b.type == BlockType.CALLOUT:
-                    lines.append(f'\n::: {{.callout}}\n{b.text}\n:::\n')
+                    if b.text:
+                        lines.append(f'\n::: {{.callout}}\n{b.text}\n:::\n')
 
                 elif b.type == BlockType.REFERENCE:
-                    lines.append(f'<p class="reference-item">{b.text}</p>\n')
+                    if b.text:
+                        lines.append(f'\n::: {{.reference-item}}\n{b.text}\n:::\n')
 
                 elif b.type == BlockType.PAGE_BREAK:
-                    lines.append('\n<div class="page-break"></div>\n')
+                    lines.append('\n::: {.page-break}\n:::\n')
 
         return "\n".join(lines)

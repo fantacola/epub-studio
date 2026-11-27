@@ -1,19 +1,11 @@
 /* ==========================================================================
    Cookbook Profile - Optimized for Recipes, Food Science, and Ingredient Lists
-   Reflowable EPUB3 Stylesheet
+   Reflowable EPUB3 Stylesheet (respects reader alignment & hyphenation settings)
    ========================================================================== */
-
-@page {
-    margin: 5pt;
-}
 
 body {
     font-size: 1em;
-    line-height: 1.4;
-    text-align: justify;
-    -webkit-hyphens: auto;
-    -moz-hyphens: auto;
-    hyphens: auto;
+    line-height: 1.45;
     word-wrap: break-word;
 }
 
@@ -128,6 +120,7 @@ li.ingredient-item::before,
 
 /* Allow recipes and instructions to flow naturally across pages */
 .recipe,
+.recipe-container,
 .instructions,
 div.recipe-body {
     page-break-inside: auto;
@@ -160,6 +153,11 @@ figcaption {
 }
 
 /* Tables - Responsive and naturally flowing */
+.table-container {
+    width: 100%;
+    overflow-x: auto;
+}
+
 table {
     width: 100%;
     border-collapse: collapse;
@@ -181,12 +179,23 @@ th {
     background-color: rgba(150, 150, 150, 0.12);
 }
 
-/* Blockquotes & Notes */
+/* Blockquotes, Notes & References */
 blockquote, .recipe-note {
     margin: 0.8em 1em;
     padding-left: 0.8em;
     border-left: 3px solid rgba(150, 150, 150, 0.6);
     font-style: italic;
+}
+
+.recipe-ref, .reference-item {
+    font-size: 0.85em;
+    opacity: 0.85;
+    margin-top: 0.4em;
+}
+
+.page-break {
+    page-break-before: always;
+    break-before: page;
 }
 
 hr {

@@ -1,20 +1,21 @@
-import os
-import shutil
 import base64
 import json
-import uuid
+import os
+import shutil
 import subprocess
 import tempfile
+import threading
+import uuid
 from pathlib import Path
-from typing import Optional, List, Dict, Any
+from typing import Any, Dict, List, Optional
 
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Query
-from fastapi.responses import HTMLResponse, FileResponse
 import requests
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse
 
-from processor import get_cached_ocr, save_ocr_cache
+from openrouter import DEFAULT_ROLES_MODELS, OpenRouterClient, PREMIUM_ROLES_MODELS
 from orchestrator import PublishingDirector
-from openrouter import OpenRouterClient, DEFAULT_ROLES_MODELS, PREMIUM_ROLES_MODELS
+from processor import compute_file_hash, get_cached_ocr, save_ocr_cache
 
 app = FastAPI(title="Agentic Digital Publishing System")
 
@@ -28,35 +29,74 @@ DEFAULT_CSS = Path("/app/epub.css")
 OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
 CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
-LANG_MAP = {
-    "de": "German",
-    "en": "English",
-    "fr": "French",
-    "it": "Italian",
-    "es": "Spanish"
-}
+HISTORY_LOCK = threading.Lock()
+TASKS_LOCK = threading.Lock()
+TASKS: Dict[str, Dict[str, Any]] = {}
 
-def get_mistral_key():
+
+def get_mistral_key() -> str:
     return os.environ.get("MISTRAL_API_KEY", "").strip()
 
-def get_openrouter_key():
+
+def get_openrouter_key() -> str:
     return os.environ.get("OPENROUTER_API_KEY", "").strip()
 
-def load_history():
-    if HISTORY_FILE.exists():
+
+def _write_history_atomic(history: List[Dict[str, Any]]) -> None:
+    HISTORY_FILE.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(dir=HISTORY_FILE.parent, prefix=".history_", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(history, f, ensure_ascii=False, indent=2)
+        os.replace(tmp_path, HISTORY_FILE)
+    except Exception:
+        if os.path.exists(tmp_path):
+            os.unlink(tmp_path)
+        raise
+
+
+def load_history() -> List[Dict[str, Any]]:
+    with HISTORY_LOCK:
+        if HISTORY_FILE.exists():
+            try:
+                with open(HISTORY_FILE, "r", encoding="utf-8") as f:
+                    return json.load(f)
+            except Exception:
+                return []
+        return []
+
+
+def save_history(entry: Dict[str, Any]) -> None:
+    with HISTORY_LOCK:
+        history: List[Dict[str, Any]] = []
+        if HISTORY_FILE.exists():
+            try:
+                with open(HISTORY_FILE, "r", encoding="utf-8") as f:
+                    history = json.load(f)
+            except Exception:
+                history = []
+        history.insert(0, entry)
+        history = history[:25]
+        _write_history_atomic(history)
+
+
+def update_history_entry(task_id: str, updated_fields: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    with HISTORY_LOCK:
+        if not HISTORY_FILE.exists():
+            return None
         try:
             with open(HISTORY_FILE, "r", encoding="utf-8") as f:
-                return json.load(f)
+                history = json.load(f)
         except Exception:
-            return []
-    return []
+            return None
 
-def save_history(entry):
-    history = load_history()
-    history.insert(0, entry)
-    history = history[:25]
-    with open(HISTORY_FILE, "w", encoding="utf-8") as f:
-        json.dump(history, f, ensure_ascii=False, indent=2)
+        entry = next((item for item in history if item.get("id") == task_id), None)
+        if not entry:
+            return None
+        entry.update(updated_fields)
+        _write_history_atomic(history)
+        return dict(entry)
+
 
 @app.api_route("/", methods=["GET", "HEAD"], response_class=HTMLResponse)
 async def index():
@@ -65,39 +105,51 @@ async def index():
         return html_file.read_text(encoding="utf-8")
     return "<h1>Agentic Digital Publishing System</h1>"
 
+
 @app.get("/api/config")
 async def get_system_config():
-    mistral_configured = bool(get_mistral_key())
-    openrouter_configured = bool(get_openrouter_key())
     return {
-        "mistral_available": mistral_configured,
-        "openrouter_available": openrouter_configured,
+        "mistral_available": bool(get_mistral_key()),
+        "openrouter_available": bool(get_openrouter_key()),
         "default_models": DEFAULT_ROLES_MODELS,
         "premium_models": PREMIUM_ROLES_MODELS,
-        "profiles": ["cookbook", "general", "novel", "technical", "compact"]
+        "profiles": ["cookbook", "general", "novel", "technical", "compact"],
     }
+
 
 @app.get("/api/history")
 async def get_history():
     return load_history()
 
-import threading
 
-TASKS: Dict[str, Dict[str, Any]] = {}
+def update_task(
+    task_id: str,
+    stage: Optional[str] = None,
+    message: Optional[str] = None,
+    status: Optional[str] = None,
+    result: Optional[Any] = None,
+    error: Optional[str] = None,
+) -> None:
+    with TASKS_LOCK:
+        if task_id not in TASKS:
+            TASKS[task_id] = {
+                "status": "processing",
+                "stage": "init",
+                "message": "",
+                "result": None,
+                "error": None,
+            }
+        if stage is not None:
+            TASKS[task_id]["stage"] = stage
+        if message is not None:
+            TASKS[task_id]["message"] = message
+        if status is not None:
+            TASKS[task_id]["status"] = status
+        if result is not None:
+            TASKS[task_id]["result"] = result
+        if error is not None:
+            TASKS[task_id]["error"] = error
 
-def update_task(task_id: str, stage: Optional[str] = None, message: Optional[str] = None, status: Optional[str] = None, result: Optional[Any] = None, error: Optional[str] = None):
-    if task_id not in TASKS:
-        TASKS[task_id] = {"status": "processing", "stage": "init", "message": "", "result": None, "error": None}
-    if stage is not None:
-        TASKS[task_id]["stage"] = stage
-    if message is not None:
-        TASKS[task_id]["message"] = message
-    if status is not None:
-        TASKS[task_id]["status"] = status
-    if result is not None:
-        TASKS[task_id]["result"] = result
-    if error is not None:
-        TASKS[task_id]["error"] = error
 
 def run_convert_task(
     task_id: str,
@@ -113,14 +165,16 @@ def run_convert_task(
     translate_to: str,
     add_to_calibre: bool,
     force_refresh: bool,
-    temp_dir: Path
+    temp_dir: Path,
 ):
     mistral_key = get_mistral_key()
     file_id = None
     from_cache = False
+
     try:
         update_task(task_id, stage="analyst", message="OCR-Textextraktion wird vorbereitet...")
-        # Check OCR Cache
+        source_hash = compute_file_hash(temp_pdf)
+
         cached_data = None
         if not force_refresh:
             cached_data = get_cached_ocr(temp_pdf, CACHE_DIR)
@@ -132,16 +186,16 @@ def run_convert_task(
         else:
             if not mistral_key:
                 raise ValueError("MISTRAL_API_KEY ist für die Dokument-Textextraktion erforderlich.")
-            
+
             update_task(task_id, stage="analyst", message="Lade PDF zu Mistral hoch...")
             headers = {"Authorization": f"Bearer {mistral_key}"}
             with open(temp_pdf, "rb") as f_up:
                 files_payload = {"file": (filename, f_up, "application/pdf")}
                 up_res = requests.post("https://api.mistral.ai/v1/files", headers=headers, files=files_payload, data={"purpose": "ocr"})
-            
+
             if up_res.status_code not in (200, 201):
                 raise ValueError(f"Mistral Upload fehlgeschlagen: {up_res.text}")
-            
+
             file_id = up_res.json().get("id")
             url_res = requests.get(f"https://api.mistral.ai/v1/files/{file_id}/url", headers=headers)
             if url_res.status_code != 200:
@@ -152,19 +206,18 @@ def run_convert_task(
             ocr_payload = {
                 "model": "mistral-ocr-latest",
                 "document": {"type": "document_url", "document_url": signed_url},
-                "include_image_base64": True
+                "include_image_base64": True,
             }
             ocr_res = requests.post("https://api.mistral.ai/v1/ocr", headers=headers, json=ocr_payload, timeout=600)
             if ocr_res.status_code != 200:
                 raise ValueError(f"Mistral OCR fehlgeschlagen: {ocr_res.text}")
-            
+
             ocr_data = ocr_res.json()
             save_ocr_cache(temp_pdf, ocr_data, CACHE_DIR)
 
-        # Extract embedded images to task output directory
         out_task_dir = OUTPUTS_DIR / task_id
         out_task_dir.mkdir(parents=True, exist_ok=True)
-        
+
         for p in ocr_data.get("pages", []):
             for img in p.get("images", []):
                 img_id = img.get("id")
@@ -178,12 +231,11 @@ def run_convert_task(
 
         clean_stem = Path(filename).stem
 
-        # RUN PUBLISHING DIRECTOR ORCHESTRATION PIPELINE
         director = PublishingDirector(
             mode=publishing_mode,
             openrouter_key=resolved_openrouter_key,
             max_budget_usd=max_budget or 2.00,
-            progress_callback=lambda stage, msg: update_task(task_id, stage=stage, message=msg)
+            progress_callback=lambda stage, msg: update_task(task_id, stage=stage, message=msg),
         )
 
         pub_result = director.execute_publishing_pipeline(
@@ -197,17 +249,16 @@ def run_convert_task(
             profiles_dir=PROFILES_DIR,
             default_css=DEFAULT_CSS,
             pdf_path=temp_pdf,
-            translate_to=translate_to
+            translate_to=translate_to,
         )
 
-        # Calibre-Web Integration
         calibre_added = False
         if add_to_calibre:
             try:
                 calibre_cmd = [
                     "docker", "exec", "calibre-web",
                     "calibredb", "add", f"/app/data/outputs/{task_id}/{clean_stem}.epub",
-                    "--with-library", "/books"
+                    "--with-library", "/books",
                 ]
                 c_res = subprocess.run(calibre_cmd, capture_output=True, text=True)
                 calibre_added = (c_res.returncode == 0)
@@ -216,9 +267,11 @@ def run_convert_task(
 
         result_entry = {
             "id": task_id,
+            "source_hash": source_hash,
             "filename": filename,
             "title": pub_result.get("title", book_title),
             "author": pub_result.get("author", book_author),
+            "lang": book_lang,
             "pages": pub_result.get("total_pages", len(ocr_data.get("pages", []))),
             "images": pub_result.get("total_images", 0),
             "profile": pub_result.get("profile", selected_profile),
@@ -234,7 +287,7 @@ def run_convert_task(
             "metrics": pub_result.get("metrics"),
             "calibre_added": calibre_added,
             "epub_url": f"/api/download/{task_id}/epub",
-            "md_url": f"/api/download/{task_id}/md"
+            "md_url": f"/api/download/{task_id}/md",
         }
 
         save_history(result_entry)
@@ -252,11 +305,12 @@ def run_convert_task(
                 pass
         shutil.rmtree(temp_dir, ignore_errors=True)
 
+
 def run_rework_task(
     task_id: str,
     resolved_openrouter_key: Optional[str],
     selected_profile: str,
-    translate_to: str
+    translate_to: str,
 ):
     try:
         update_task(task_id, stage="rework", message="Bereite KI-Nachbesserungsschleife vor...")
@@ -272,19 +326,30 @@ def run_rework_task(
         md_files = list(out_task_dir.glob("*.md"))
         if not md_files:
             raise ValueError("Quelldokument nicht gefunden.")
-        
+
         clean_stem = md_files[0].stem
-        
-        cached_files = sorted(list(CACHE_DIR.glob("*.json")), key=lambda f: f.stat().st_mtime, reverse=True)
-        if not cached_files:
-            raise ValueError("Kein OCR-Datensatz im Cache vorhanden.")
-        
-        ocr_data = json.loads(cached_files[0].read_text(encoding="utf-8"))
+
+        source_hash = entry.get("source_hash")
+        if source_hash:
+            cache_file = CACHE_DIR / f"{source_hash}.json"
+            if not cache_file.exists():
+                raise ValueError(f"OCR-Cache für Task {task_id} ({source_hash[:8]}) nicht gefunden.")
+        else:
+            cached_files = list(CACHE_DIR.glob("*.json"))
+            if len(cached_files) == 1:
+                cache_file = cached_files[0]
+            else:
+                raise ValueError(
+                    f"Task {task_id} besitzt keinen eindeutigen source_hash im Verlauf; "
+                    "bitte das PDF einmal neu konvertieren."
+                )
+
+        ocr_data = json.loads(cache_file.read_text(encoding="utf-8"))
 
         director = PublishingDirector(
             mode="premium",
             openrouter_key=resolved_openrouter_key,
-            progress_callback=lambda stage, msg: update_task(task_id, stage=stage, message=msg)
+            progress_callback=lambda stage, msg: update_task(task_id, stage=stage, message=msg),
         )
 
         pub_result = director.execute_publishing_pipeline(
@@ -297,34 +362,35 @@ def run_rework_task(
             profile=selected_profile,
             profiles_dir=PROFILES_DIR,
             default_css=DEFAULT_CSS,
-            translate_to=translate_to
+            translate_to=translate_to,
         )
 
-        entry["title"] = pub_result.get("title", entry.get("title"))
-        entry["approved"] = pub_result.get("approved", True)
-        entry["translated"] = pub_result.get("translated", False)
-        entry["size_kb"] = pub_result.get("size_kb", entry.get("size_kb"))
-        entry["findings"] = pub_result.get("findings", [])
-        entry["review_history"] = pub_result.get("review_history", [])
-        entry["review_iterations"] = pub_result.get("review_iterations", 2)
-        entry["preview_images"] = [f"/api/download/{task_id}/preview/{Path(p).name}" for p in pub_result.get("preview_images", [])]
+        updated_fields = {
+            "title": pub_result.get("title", entry.get("title")),
+            "approved": pub_result.get("approved", True),
+            "translated": pub_result.get("translated", False),
+            "size_kb": pub_result.get("size_kb", entry.get("size_kb")),
+            "findings": pub_result.get("findings", []),
+            "review_history": pub_result.get("review_history", []),
+            "review_iterations": pub_result.get("review_iterations", 1),
+            "preview_images": [f"/api/download/{task_id}/preview/{Path(p).name}" for p in pub_result.get("preview_images", [])],
+        }
         if pub_result.get("metrics"):
-            entry["metrics"] = pub_result.get("metrics")
+            updated_fields["metrics"] = pub_result.get("metrics")
 
-        with open(HISTORY_FILE, "w", encoding="utf-8") as f:
-            json.dump(history, f, ensure_ascii=False, indent=2)
-
-        update_task(task_id, status="completed", stage="done", message="Nachbesserung erfolgreich abgeschlossen.", result=entry)
+        updated_entry = update_history_entry(task_id, updated_fields) or {**entry, **updated_fields}
+        update_task(task_id, status="completed", stage="done", message="Nachbesserung erfolgreich abgeschlossen.", result=updated_entry)
     except Exception as e:
         import traceback
         traceback.print_exc()
         update_task(task_id, status="failed", error=str(e), message=f"Fehler: {str(e)}")
 
+
 @app.get("/api/tasks/{task_id}")
 async def get_task_status(task_id: str):
-    task = TASKS.get(task_id)
+    with TASKS_LOCK:
+        task = dict(TASKS[task_id]) if task_id in TASKS else None
     if not task:
-        # Check if it exists in history
         history = load_history()
         entry = next((item for item in history if item["id"] == task_id), None)
         if entry:
@@ -333,10 +399,11 @@ async def get_task_status(task_id: str):
                 "stage": "done",
                 "message": "Erfolgreich abgeschlossen",
                 "result": entry,
-                "error": None
+                "error": None,
             }
         raise HTTPException(status_code=404, detail="Task nicht gefunden.")
     return task
+
 
 @app.post("/api/convert", status_code=202)
 async def convert_and_publish(
@@ -345,40 +412,40 @@ async def convert_and_publish(
     author: Optional[str] = Form("Unbekannt"),
     lang: Optional[str] = Form("de"),
     profile: Optional[str] = Form("cookbook"),
-    mode: Optional[str] = Form("professional"), # fast, professional, premium
+    mode: Optional[str] = Form("professional"),
     openrouter_key: Optional[str] = Form(None),
     max_budget: Optional[float] = Form(2.00),
     translate_to: Optional[str] = Form("none"),
     add_to_calibre: Optional[bool] = Form(False),
-    force_refresh: Optional[bool] = Form(False)
+    force_refresh: Optional[bool] = Form(False),
 ):
     if not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Nur PDF-Dateien werden unterstützt.")
 
-    resolved_openrouter_key = (openrouter_key.strip() if openrouter_key and openrouter_key.strip() else get_openrouter_key())
+    resolved_openrouter_key = openrouter_key.strip() if openrouter_key and openrouter_key.strip() else get_openrouter_key()
 
     task_id = str(uuid.uuid4())[:8]
     clean_stem = Path(file.filename).stem
-    book_title = (title.strip() if title and title.strip() else clean_stem)
-    book_author = (author.strip() if author and author.strip() else "Unbekannt")
-    book_lang = (lang.strip() if lang and lang.strip() else "de")
+    book_title = title.strip() if title and title.strip() else clean_stem
+    book_author = author.strip() if author and author.strip() else "Unbekannt"
+    book_lang = lang.strip() if lang and lang.strip() else "de"
     selected_profile = profile if profile in ("cookbook", "general", "novel", "technical", "compact") else "cookbook"
     publishing_mode = mode if mode in ("fast", "professional", "premium") else "professional"
 
     temp_dir = Path(tempfile.mkdtemp(prefix=f"pub_task_{task_id}_"))
     temp_pdf = temp_dir / "input.pdf"
 
-    # Save uploaded input file
     with open(temp_pdf, "wb") as buffer:
         shutil.copyfileobj(file.file, buffer)
 
-    TASKS[task_id] = {
-        "status": "processing",
-        "stage": "starting",
-        "message": "Dokument hochgeladen. Starte Publishing-Workflow...",
-        "result": None,
-        "error": None
-    }
+    update_task(
+        task_id,
+        status="processing",
+        stage="starting",
+        message="Dokument hochgeladen. Starte Publishing-Workflow...",
+        result=None,
+        error=None,
+    )
 
     t = threading.Thread(
         target=run_convert_task,
@@ -396,20 +463,21 @@ async def convert_and_publish(
             "translate_to": translate_to,
             "add_to_calibre": add_to_calibre or False,
             "force_refresh": force_refresh or False,
-            "temp_dir": temp_dir
+            "temp_dir": temp_dir,
         },
-        daemon=True
+        daemon=True,
     )
     t.start()
 
     return {"task_id": task_id, "status": "processing"}
+
 
 @app.post("/api/rework/{task_id}", status_code=202)
 async def trigger_rework(
     task_id: str,
     openrouter_key: Optional[str] = Form(None),
     profile: Optional[str] = Form(None),
-    translate_to: Optional[str] = Form("none")
+    translate_to: Optional[str] = Form("none"),
 ):
     history = load_history()
     entry = next((item for item in history if item["id"] == task_id), None)
@@ -420,16 +488,17 @@ async def trigger_rework(
     if not out_task_dir.exists():
         raise HTTPException(status_code=404, detail="Task-Verzeichnis nicht gefunden.")
 
-    resolved_openrouter_key = (openrouter_key.strip() if openrouter_key and openrouter_key.strip() else get_openrouter_key())
+    resolved_openrouter_key = openrouter_key.strip() if openrouter_key and openrouter_key.strip() else get_openrouter_key()
     selected_profile = profile or entry.get("profile", "cookbook")
 
-    TASKS[task_id] = {
-        "status": "processing",
-        "stage": "rework",
-        "message": "KI-Korrekturschleife gestartet...",
-        "result": None,
-        "error": None
-    }
+    update_task(
+        task_id,
+        status="processing",
+        stage="rework",
+        message="KI-Korrekturschleife gestartet...",
+        result=None,
+        error=None,
+    )
 
     t = threading.Thread(
         target=run_rework_task,
@@ -437,13 +506,14 @@ async def trigger_rework(
             "task_id": task_id,
             "resolved_openrouter_key": resolved_openrouter_key,
             "selected_profile": selected_profile,
-            "translate_to": translate_to
+            "translate_to": translate_to,
         },
-        daemon=True
+        daemon=True,
     )
     t.start()
 
     return {"task_id": task_id, "status": "processing"}
+
 
 @app.get("/api/download/{task_id}/{file_type}")
 async def download_file(task_id: str, file_type: str):
@@ -463,6 +533,7 @@ async def download_file(task_id: str, file_type: str):
         return FileResponse(mds[0], filename=mds[0].name, media_type="text/markdown")
     else:
         raise HTTPException(status_code=400, detail="Ungültiger Dateityp.")
+
 
 @app.get("/api/download/{task_id}/preview/{image_name}")
 async def get_preview_image(task_id: str, image_name: str):

@@ -1,118 +1,49 @@
-# EPUB Studio — Agentic Digital Publishing System
+# EPUB Studio — Digital Publishing Pipeline
 
-An intelligent, multi-agent digital publishing platform that transforms raw PDF manuscripts into professionally structured, visually appealing, and 100% standards-compliant reflowable EPUB 3 publications.
+A general-purpose digital publishing system that transforms raw PDF OCR manuscripts into standards-compliant reflowable EPUB 3 publications using deterministic preprocessing, pure Pandoc Markdown serialization, and verifiable quality gates.
 
-Powered by **OpenRouter** and **Mistral OCR**, backed by deterministic layout parsing, WeasyPrint E-Reader viewport rendering, and automated **EPUBCheck 4.2.6** validation.
-
----
-
-## 🌟 Key Features
-
-- **Multi-Agent Publishing Workflow**:
-  - **Publishing Director (Orchestrator)**: Manages stages, controls review/rework loops, budget caps, and quality gates.
-  - **Document Analyst**: Multimodal agent recognizing complex multi-column reading orders, composite figures/illustrations, and PDF artifacts.
-  - **Structural Editor**: Constructs a canonical semantic document model with clean heading hierarchies, ingredients, instructions, and tables.
-  - **Art Director & Book Designer**: Adapts tailored typography specifications optimized for E-Ink displays.
-  - **AI Literary Translator**: Translates manuscripts naturally into German or other languages while preserving formulas, numbers, units, temperatures, tables, and images.
-  - **Proofreader**: Deterministic and LLM-assisted verification of numerical integrity (temperatures like `65 °C`, percentages like `8%`, quantities).
-  - **Visual Quality Reviewer**: Inspects rendered screenshots of generated EPUB pages at representative E-Reader viewport sizes (Kindle / KOReader).
-- **Quality Gates**:
-  - Mandatory technical validation via EPUBCheck 4.2.6.
-  - Numerical and structural integrity checks.
-  - Critical defects prevent production-ready approval until resolved by the controlled Rework loop.
-- **5 Selectable Typography Profiles**:
-  - `cookbook`: Specially formatted ingredient lists, recipe containers, and prep instructions.
-  - `general`: Clean modern book typography for non-fiction.
-  - `novel`: Classic literary serif typography with indented paragraphs.
-  - `technical`: Monospace code blocks, clear tabular layouts, and formulas.
-  - `compact`: Optimized for smaller screens and dense e-readers.
-- **Controlled Iterative Rework Loop**:
-  - Automatically resolves detected defects (unclosed XHTML tags, technical filenames in captions, empty headings, spacing issues).
-  - Rework without re-running OCR.
-- **Homelab & Calibre-Web Integration**:
-  - Direct 1-click import into Calibre-Web.
-  - Docker Compose ready with Sablier / Caddy reverse proxy support.
+Powered by **Mistral OCR**, **OpenRouter**, **Pandoc 3.x**, **WeasyPrint**, and **EPUBCheck**.
 
 ---
 
-## 🏗️ Architecture
+## Key Features
 
-```
-                  ┌───────────────────────────────────────────────┐
-                  │       Publishing Director (Orchestrator)      │
-                  │   Budget Control, Staging, Rework Loop        │
-                  └───────┬───────────────────────────────┬───────┘
-                          │                               │
-        ┌─────────────────▼──────────────┐ ┌──────────────▼────────────────┐
-        │        Document Analyst        │ │       Structural Editor       │
-        │ Multimodal Layout & Composite  │ │ Canonical Semantic Document   │
-        └─────────────────┬──────────────┘ └──────────────┬────────────────┘
-                          │                               │
-        ┌─────────────────▼──────────────┐ ┌──────────────▼────────────────┐
-        │          Art Director          │ │    EPUB Production Engine     │
-        │ Typography & E-Ink Design Spec │ │  Pandoc XHTML, CSS, Packaging │
-        └─────────────────┬──────────────┘ └──────────────┬────────────────┘
-                          │                               │
-        ┌─────────────────▼──────────────┐ ┌──────────────▼────────────────┐
-        │          Proofreader           │ │    Visual Quality Reviewer    │
-        │ Numerical Integrity & Units    │ │ Multimodal E-Reader Viewports │
-        └─────────────────┬──────────────┘ └──────────────┬────────────────┘
-                          │                               │
-                          └───────────────┬───────────────┘
-                                          │
-                               ┌──────────▼──────────┐
-                               │    Quality Gates    │
-                               │ EPUBCheck Validation│
-                               └─────────────────────┘
-```
+- **Deterministic Preprocessing (`processor.py`)**:
+  - Statistical running header/footer elimination (>30% page occurrence with masked digits) and standalone page-number removal.
+  - Static printed Table of Contents stripping.
+  - Line-break de-hyphenation (preserving suspended hyphens) and cross-page paragraph merging.
+  - Embedded PDF outline extraction via `pdftohtml -xml`.
+- **Canonical Semantic Model & Pure Markdown (`models.py`, `agents.py`)**:
+  - Lossless, sequence-preserving recipe parsing (unitless ingredients, short steps, and multi-paragraph recipes stay intact in original order).
+  - Native Pandoc fenced divs (`::: {.recipe-container}`, `::: {.heading-group}`, `::: {.table-container}`) and Markdown pipe tables without raw HTML injection.
+  - Clean `alt` attributes for uncaptioned figures and automatic cover image generation from PDF page 1.
+  - Single-pass heading outline normalization via `DocumentAnalystAgent` and terminology-consistent `TranslatorAgent` with length-anomaly checks and failure reporting.
+- **Verifiable Quality Gates (`quality.py`, `renderer.py`)**:
+  - **Content Coverage & Reading Order Gate**: Extracts body text directly from the packaged EPUB and checks word-multiset coverage and token sequence order against the cleaned source.
+  - **Numerical Integrity Gate**: Verifies temperatures, percentages, and quantities directly against the final EPUB text (including translated books).
+  - **Real EPUB Visual Review**: Unpacks the generated EPUB, renders diverse sample chapters (intro, recipes/tables, figures) via WeasyPrint + `pdftoppm`, and inspects them alongside source PDF pages.
+  - **EPUBCheck Validation**: Validates final EPUB3 compliance.
+  - **API Budget Enforcement**: `OpenRouterClient` enforces `max_budget_usd` before requests.
+- **5 Typography Profiles (`profiles/*.css`, `orchestrator.py`)**:
+  - `cookbook`, `general`, `novel`, `technical`, `compact`, with dynamic Art Director overrides (`line_height`, `font_scale`, `accent_color`) compiled directly into the packaged EPUB stylesheet.
+- **Task-Accurate Rework & Locking (`main.py`)**:
+  - Tasks store `source_hash` in `history.json` with thread-safe atomic writes so rework always reloads the exact source OCR.
 
 ---
 
-## 🚀 Quick Start
-
-### 1. Configuration
-
-Copy the example environment file and set your API keys:
+## Quick Start
 
 ```bash
 cp .env.example .env
-```
-
-Edit `.env`:
-```env
-MISTRAL_API_KEY=mstrl_...
-OPENROUTER_API_KEY=sk-or-v1-...
-```
-
-*(Note: The OpenRouter key can also be configured dynamically in the Web UI).*
-
-### 2. Launch with Docker Compose
-
-```bash
 docker compose up -d --build
 ```
 
-The application is accessible on:
-- Web UI: `http://localhost:5002` (or via reverse proxy at `https://epub.yourdomain.com`)
+Web UI: `http://localhost:5002`
 
 ---
 
-## 🧪 Regression Testing
-
-Run the included regression test suite:
+## Regression Testing
 
 ```bash
-docker compose exec pdf2epub python3 /app/tests/test_publishing.py
+docker compose exec pdf2epub python3 -m unittest discover -s tests -v
 ```
-
-Tests cover:
-- Composite illustration detection (Page 7 regression benchmark).
-- Recipe ingredient and instruction parsing.
-- Numerical integrity (temperatures, percentages, units).
-- Technical filename filtering.
-
----
-
-## 📄 License
-
-MIT License. Designed and maintained for digital publishing and e-reader enthusiasts.

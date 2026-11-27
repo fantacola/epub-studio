@@ -2,17 +2,9 @@
    General Profile - Clean, Balanced Reflowable EPUB3
    ========================================================================== */
 
-@page {
-    margin: 5pt;
-}
-
 body {
     font-size: 1em;
     line-height: 1.48;
-    text-align: justify;
-    -webkit-hyphens: auto;
-    -moz-hyphens: auto;
-    hyphens: auto;
     word-wrap: break-word;
 }
 
@@ -90,6 +82,11 @@ img {
     break-inside: avoid;
 }
 
+.table-container {
+    width: 100%;
+    overflow-x: auto;
+}
+
 table {
     width: 100%;
     border-collapse: collapse;
@@ -111,11 +108,22 @@ th {
     background-color: rgba(150, 150, 150, 0.1);
 }
 
-blockquote {
+blockquote, .recipe-note {
     margin: 1em 1.2em;
     padding-left: 0.9em;
     border-left: 3px solid rgba(150, 150, 150, 0.5);
     font-style: italic;
+}
+
+.recipe-ref, .reference-item {
+    font-size: 0.85em;
+    opacity: 0.85;
+    margin-top: 0.4em;
+}
+
+.page-break {
+    page-break-before: always;
+    break-before: page;
 }
 
 ul, ol {

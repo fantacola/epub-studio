@@ -72,10 +72,21 @@ class UsageMetrics(BaseModel):
             "timestamp": time.time()
         })
 
+class BudgetExceededError(RuntimeError):
+    """Raised when accumulated OpenRouter API spend reaches max_budget_usd."""
+
+
 class OpenRouterClient:
-    def __init__(self, api_key: Optional[str] = None):
+    def __init__(self, api_key: Optional[str] = None, max_budget_usd: Optional[float] = None):
         self.api_key = api_key or os.environ.get("OPENROUTER_API_KEY", "").strip()
+        self.max_budget_usd = max_budget_usd
         self.metrics = UsageMetrics()
+
+    def check_budget(self) -> None:
+        if self.max_budget_usd is not None and self.metrics.estimated_cost_usd >= self.max_budget_usd:
+            raise BudgetExceededError(
+                f"API-Budget-Limit erreicht (${self.metrics.estimated_cost_usd:.4f} >= ${self.max_budget_usd:.2f})."
+            )
 
     def has_key(self) -> bool:
         return bool(self.api_key and len(self.api_key) > 5)
@@ -125,6 +136,7 @@ class OpenRouterClient:
     ) -> Dict[str, Any]:
         if not self.has_key():
             raise ValueError("OpenRouter API-Key fehlt. Bitte in den Einstellungen hinterlegen.")
+        self.check_budget()
 
         models_to_try = [model] + (fallbacks or ["google/gemini-2.5-flash", "openai/gpt-4o-mini"])
         last_error = None
