@@ -665,13 +665,16 @@ class ContentIntegrityChecker:
             ))
 
         # Cross-check temperatures and percentages directly against pdftotext
-        for label, pat in (
-            ("Temperaturangabe", NumericalIntegrityChecker.TEMP_PATTERN),
-            ("Prozentangabe", NumericalIntegrityChecker.PERCENT_PATTERN),
+        for label, pat, range_pat in (
+            ("Temperaturangabe", NumericalIntegrityChecker.TEMP_PATTERN, NumericalIntegrityChecker.TEMP_RANGE_PATTERN),
+            ("Prozentangabe", NumericalIntegrityChecker.PERCENT_PATTERN, NumericalIntegrityChecker.PERCENT_RANGE_PATTERN),
         ):
             p_cnt = Counter(NumericalIntegrityChecker._norm_num_token(x) for x in pat.findall(filtered_pdf_text))
             e_cnt = Counter(NumericalIntegrityChecker._norm_num_token(x) for x in pat.findall(epub_text))
-            missing_n = p_cnt - e_cnt
+            collapsed_ranges = NumericalIntegrityChecker.collapsed_range_tokens(
+                epub_text, filtered_pdf_text, range_pat, pat
+            )
+            missing_n = (p_cnt - e_cnt) - collapsed_ranges
             for tok, diff in list(missing_n.items())[:3]:
                 findings.append(QualityFinding(
                     severity=Severity.MAJOR,
@@ -684,17 +687,53 @@ class ContentIntegrityChecker:
 
 
 class NumericalIntegrityChecker:
-    TEMP_PATTERN = re.compile(r'\b\d+(?:[.,]\d+)?\s*(?:°\s*[CF]|deg\s*[CF])\b', re.IGNORECASE)
-    PERCENT_PATTERN = re.compile(r'\b\d+(?:[.,]\d+)?\s*%')
+    _HWS = r'[ \t\u00a0\u202f]*'
+    _WS_NO_BLANK = r'[ \t\u00a0\u202f]*(?:\r?\n[ \t\u00a0\u202f]*)?'
+    TEMP_PATTERN = re.compile(rf'\b\d+(?:[.,]\d+)?{_WS_NO_BLANK}(?:°{_HWS}[CF]|deg{_HWS}[CF])\b', re.IGNORECASE)
+    PERCENT_PATTERN = re.compile(rf'\b\d+(?:[.,]\d+)?{_WS_NO_BLANK}%')
     UNIT_PATTERN = re.compile(
-        r'\b\d+(?:[.,]\d+)?\s*(?:g|kg|mg|ml|cl|dl|l|liter|oz|lb|lbs|tsp|tbsp|cup|cups|EL|TL|Prise|Prisen|Stück|Stk|Bund|Zehe|Zehen)\b',
+        rf'\b\d+(?:[.,]\d+)?{_WS_NO_BLANK}(?:g|kg|mg|ml|cl|dl|l|liter|oz|lb|lbs|tsp|tbsp|cup|cups|EL|TL|Prise|Prisen|Stück|Stk|Bund|Zehe|Zehen)\b',
         re.IGNORECASE,
+    )
+    TEMP_RANGE_PATTERN = re.compile(
+        rf'\b(\d+(?:[.,]\d+)?){_HWS}(?:°{_HWS}[CF]|deg{_HWS}[CF])?{_WS_NO_BLANK}[-–—−]{_WS_NO_BLANK}(\d+(?:[.,]\d+)?){_WS_NO_BLANK}(°{_HWS}[CF]|deg{_HWS}[CF])\b',
+        re.IGNORECASE,
+    )
+    PERCENT_RANGE_PATTERN = re.compile(
+        rf'\b(\d+(?:[.,]\d+)?){_HWS}%?{_WS_NO_BLANK}[-–—−]{_WS_NO_BLANK}(\d+(?:[.,]\d+)?){_WS_NO_BLANK}(%)'
     )
 
     @staticmethod
     def _norm_num_token(token: str) -> str:
         t = token.lower().replace(",", ".")
         return re.sub(r'\s+', '', t)
+
+    @classmethod
+    def collapsed_range_tokens(
+        cls,
+        epub_text: str,
+        pdf_text: str,
+        range_pat: re.Pattern,
+        token_pat: re.Pattern,
+    ) -> Counter:
+        """
+        Reconstructs glued tokens produced when pdftotext drops range dashes
+        (e.g. '45–50 °C' -> '4550°c', '0.1–0.2%' -> '0.10.2%' -> '10.2%'),
+        restricted to EPUB ranges not already intact in pdf_text.
+        """
+        def _extract_ranges(text: str) -> Counter:
+            return Counter(
+                (a.replace(",", "."), b.replace(",", "."), cls._norm_num_token(unit))
+                for a, b, unit in range_pat.findall(text)
+            )
+
+        unmatched_epub_ranges = _extract_ranges(epub_text) - _extract_ranges(pdf_text)
+        collapsed: Counter = Counter()
+        for (a_norm, b_norm, unit_norm), count in unmatched_epub_ranges.items():
+            glued = f"{a_norm}{b_norm}{unit_norm}"
+            for tok in token_pat.findall(glued):
+                collapsed[cls._norm_num_token(tok)] += count
+        return collapsed
 
     @classmethod
     def verify_document_integrity(

@@ -567,6 +567,58 @@ class TestPublishingSystem(unittest.TestCase):
             self.assertIn("widows: 2;", content, f"Missing widows in {css_path.name}")
             self.assertNotIn("page-break-before: always;", content.split(".page-break")[0], f"Unexpected page-break-before on h1 in {css_path.name}")
 
+    def test_pdftotext_range_reconciliation_and_no_cross_line_units(self):
+        """
+        Verifies pdftotext range dash dropouts (e.g. 45-50 °C -> 4550°c, 0.1-0.2% -> 10.2%)
+        and cross-line unit headers (270 518\\n\\n°F °C) do not trigger false positives,
+        while genuine missing numbers and unmasked collisions still fail.
+        """
+        filler = " ".join(["Kulinarische Grundlagen und Texturen in der modernen Küche."] * 5)
+        md_text = (
+            "# Kapitel 1\n\n"
+            f"{filler}\n\n"
+            "Abkühlen auf 45–50 °C, danach weiter erhitzen auf 145–150 °C oder halten bei 50–60 °C.\n\n"
+            "Konzentration 0.24–3%, Ersatz durch 0.1–0.2% und niedrig dosiert bei 0.025–0.035%.\n\n"
+            "270 518\n\n°F °C\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            epub_file = self._build_test_epub(md_text, tmp_dir, "ranges.epub")
+
+            glued_pdf_text = (
+                "Kapitel 1\n"
+                f"{filler}\n"
+                "Abkühlen auf 4550 °C, danach weiter erhitzen auf 145150 °C oder halten bei 5060 °C.\n"
+                "Konzentration 0.243%, Ersatz durch 0.10.2% und niedrig dosiert bei 0.0250.035%.\n"
+                "270 518\n\n°F °C\n"
+            )
+            findings = ContentIntegrityChecker.verify_against_pdf_text_layer(epub_file, glued_pdf_text)
+            num_findings = [f for f in findings if f.category == FindingCategory.NUMERICAL_INTEGRITY]
+            self.assertEqual(num_findings, [], f"Unexpected numerical findings: {num_findings}")
+
+            # Negative case 1: a genuinely missing temperature must still be flagged
+            missing_temp_pdf = glued_pdf_text + "\nBacken bei 180 °C für zwanzig Minuten.\n"
+            findings_missing = ContentIntegrityChecker.verify_against_pdf_text_layer(epub_file, missing_temp_pdf)
+            self.assertTrue(
+                any(f.category == FindingCategory.NUMERICAL_INTEGRITY and "180°c" in f.description for f in findings_missing),
+                f"Expected missing 180°c finding, got: {findings_missing}",
+            )
+
+            # Negative case 2: an intact range in pdf_text must NOT mask a separate missing 10.2%
+            intact_range_plus_missing = (
+                "Kapitel 1\n"
+                f"{filler}\n"
+                "Abkühlen auf 45–50 °C, danach weiter erhitzen auf 145–150 °C oder halten bei 50–60 °C.\n"
+                "Konzentration 0.24–3%, Ersatz durch 0.1–0.2% und niedrig dosiert bei 0.025–0.035%.\n"
+                "Zusätzlich fehlender Wert 10.2% im Text.\n"
+                "270 518\n\n°F °C\n"
+            )
+            findings_unmasked = ContentIntegrityChecker.verify_against_pdf_text_layer(epub_file, intact_range_plus_missing)
+            self.assertTrue(
+                any(f.category == FindingCategory.NUMERICAL_INTEGRITY and "10.2%" in f.description for f in findings_unmasked),
+                f"Expected unmasked 10.2% finding, got: {findings_unmasked}",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
