@@ -114,6 +114,7 @@ async def get_system_config():
         "default_models": DEFAULT_ROLES_MODELS,
         "premium_models": PREMIUM_ROLES_MODELS,
         "profiles": ["cookbook", "general", "novel", "technical", "compact"],
+        "extraction_modes": ["mistral_ocr", "text_layer"],
     }
 
 
@@ -384,7 +385,7 @@ def run_rework_task(
         ocr_data = json.loads(cache_file.read_text(encoding="utf-8"))
 
         director = PublishingDirector(
-            mode="premium",
+            mode="fast",
             openrouter_key=resolved_openrouter_key,
             progress_callback=lambda stage, msg: update_task(task_id, stage=stage, message=msg),
         )

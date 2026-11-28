@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Antigravity | Agentic Digital Publishing System</title>
+    <title>EPUB Studio | PDF zu EPUB3 Konverter</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
         tailwind.config = {
@@ -40,15 +40,15 @@
                 </div>
                 <div>
                     <h1 class="text-base font-bold bg-gradient-to-r from-white via-slate-200 to-slate-400 bg-clip-text text-transparent leading-none">
-                        Antigravity Publishing
+                        EPUB Studio
                     </h1>
-                    <p class="text-[11px] text-slate-400 mt-0.5">Agentic Digital Publishing & E-Reader Engine</p>
+                    <p class="text-[11px] text-slate-400 mt-0.5">PDF zu EPUB3 • Modernes Buchdesign & Qualitäts-Gate</p>
                 </div>
             </div>
             <div class="flex items-center space-x-3">
                 <button onclick="toggleSettingsModal()" class="px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-800/80 hover:bg-slate-700 text-xs text-slate-200 flex items-center space-x-2 transition">
                     <span>⚙️</span>
-                    <span>Agenten & OpenRouter</span>
+                    <span>Übersetzung & API</span>
                 </button>
                 <a href="https://books.fantacola.net" target="_blank" class="px-3 py-1.5 rounded-lg border border-blue-500/30 bg-blue-500/10 hover:bg-blue-500/20 text-xs text-blue-300 font-medium flex items-center space-x-1.5 transition">
                     <span>📖</span>
@@ -65,61 +65,53 @@
         <div class="p-5 rounded-2xl bg-gradient-to-r from-slate-900 via-indigo-950/30 to-slate-900 border border-slate-800 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
             <div class="space-y-1">
                 <div class="flex items-center space-x-2">
-                    <span class="px-2 py-0.5 text-[10px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 rounded-full">Automatisierte E-Book-Redaktion</span>
-                    <span class="px-2 py-0.5 text-[10px] font-semibold bg-brand-500/20 text-brand-300 border border-brand-500/30 rounded-full">EPUBCheck 4.2.6</span>
+                    <span class="px-2 py-0.5 text-[10px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 rounded-full">Verlustfreie Struktur</span>
+                    <span class="px-2 py-0.5 text-[10px] font-semibold bg-brand-500/20 text-brand-300 border border-brand-500/30 rounded-full">EPUBCheck + Abdeckungs-Gate</span>
                 </div>
-                <h2 class="text-lg font-semibold text-white">Vom PDF zum verlagsreifen E-Reader-Buch</h2>
+                <h2 class="text-lg font-semibold text-white">Vom PDF zum sauberen, modern gesetzten E-Book</h2>
                 <p class="text-xs text-slate-400 max-w-2xl leading-relaxed">
-                    Spezialisierte KI-Agenten (Analyst, Struktur-Editor, Art Director, Korrektor & Visueller Reviewer) analysieren Layout, ordnen Rezepte und Tabellen, eliminieren PDF-Artefakte und validieren gerenderte Seiten.
+                    Entfernt automatisch Kopf-/Fußzeilen, repariert Silbentrennungen und Seitenumbrüche, hält Überschriften mit ihrem Inhalt zusammen und prüft jede Konvertierung auf vollständigen Text, Zahlen und EPUB3-Validität.
                 </p>
             </div>
             <div class="flex items-center space-x-2 text-xs text-slate-400">
                 <span class="inline-block w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                <span>System bereit</span>
+                <span>Bereit</span>
             </div>
         </div>
 
-        <!-- Publishing Workflow Card -->
+        <!-- Conversion Card -->
         <div class="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 shadow-xl backdrop-blur-sm space-y-6">
             
             <form id="pub-form" class="space-y-6">
+                <input type="hidden" name="mode" value="fast">
 
-                <!-- Publishing Mode Switcher -->
+                <!-- Extraction Mode Switcher -->
                 <div>
-                    <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Publishing-Modus</label>
-                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                        <label class="cursor-pointer relative flex flex-col p-3 rounded-xl border border-slate-700 hover:border-slate-600 bg-slate-800/40 has-[:checked]:border-brand-500 has-[:checked]:bg-brand-500/10 transition">
-                            <input type="radio" name="mode" value="fast" class="sr-only">
+                    <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Extraktions-Quelle</label>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <label class="cursor-pointer relative flex flex-col p-3.5 rounded-xl border border-slate-700 hover:border-slate-600 bg-slate-800/40 has-[:checked]:border-brand-500 has-[:checked]:bg-brand-500/10 transition">
+                            <input type="radio" name="extraction_mode" value="mistral_ocr" checked class="sr-only">
                             <div class="flex items-center justify-between mb-1">
-                                <span class="font-bold text-sm text-slate-200">⚡ Schnell</span>
-                                <span class="text-[10px] text-slate-400">0$ API</span>
-                            </div>
-                            <p class="text-[11px] text-slate-400">Deterministische Formatierung, Pandoc EPUB, EPUBCheck. Blitzschnell.</p>
-                        </label>
-
-                        <label class="cursor-pointer relative flex flex-col p-3 rounded-xl border border-brand-500 bg-brand-500/10 has-[:checked]:border-brand-500 has-[:checked]:bg-brand-500/10 transition">
-                            <input type="radio" name="mode" value="professional" checked class="sr-only">
-                            <div class="flex items-center justify-between mb-1">
-                                <span class="font-bold text-sm text-brand-300">✨ Professional</span>
+                                <span class="font-bold text-sm text-brand-300">✨ Mistral OCR + PDF-Check</span>
                                 <span class="text-[10px] bg-brand-500/20 text-brand-300 px-1.5 py-0.5 rounded">Empfohlen</span>
                             </div>
-                            <p class="text-[11px] text-slate-400">Vollständiger Multi-Agenten-Workflow, E-Reader-Viewport-Review, 1 Korrekturschleife.</p>
+                            <p class="text-[11px] text-slate-400">Ideal für komplexe Layouts, Tabellen, Bilder und Scans; wird zusätzlich gegen die PDF-Textebene geprüft.</p>
                         </label>
 
-                        <label class="cursor-pointer relative flex flex-col p-3 rounded-xl border border-slate-700 hover:border-slate-600 bg-slate-800/40 has-[:checked]:border-indigo-500 has-[:checked]:bg-indigo-500/10 transition">
-                            <input type="radio" name="mode" value="premium" class="sr-only">
+                        <label class="cursor-pointer relative flex flex-col p-3.5 rounded-xl border border-slate-700 hover:border-slate-600 bg-slate-800/40 has-[:checked]:border-emerald-500 has-[:checked]:bg-emerald-500/10 transition">
+                            <input type="radio" name="extraction_mode" value="text_layer" class="sr-only">
                             <div class="flex items-center justify-between mb-1">
-                                <span class="font-bold text-sm text-indigo-300">💎 Premium</span>
-                                <span class="text-[10px] text-indigo-300">Deep Review</span>
+                                <span class="font-bold text-sm text-emerald-300">⚡ Lokale PDF-Textebene</span>
+                                <span class="text-[10px] text-emerald-400">0 € Lokal</span>
                             </div>
-                            <p class="text-[11px] text-slate-400">Höchste Modellpräzision, tiefgehende visuelle Inspektion, 2 iterative Rework-Zyklen.</p>
+                            <p class="text-[11px] text-slate-400">Liest Zeichen und Zahlen exakt aus digitalen Text-PDFs (via pdftotext &amp; Outline) ohne Cloud-OCR.</p>
                         </label>
                     </div>
                 </div>
 
                 <!-- Drag & Drop PDF File -->
                 <div>
-                    <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Original-PDF Manuskript</label>
+                    <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">PDF-Datei</label>
                     <div id="drop-zone" class="border-2 border-dashed border-slate-700 hover:border-brand-500/60 bg-slate-950/40 rounded-xl p-8 text-center cursor-pointer transition flex flex-col items-center justify-center space-y-3">
                         <div class="w-12 h-12 rounded-full bg-slate-800 flex items-center justify-center text-2xl text-slate-300">
                             📄
@@ -128,7 +120,7 @@
                             <p class="text-sm font-medium text-slate-200">
                                 PDF-Datei hier ablegen oder <span class="text-brand-400 underline">durchsuchen</span>
                             </p>
-                            <p class="text-xs text-slate-400">Beliebige Seitenzahl (OCR-Ergebnisse werden automatisch gehasht und gecacht)</p>
+                            <p class="text-xs text-slate-400">Beliebige Seitenzahl (Ergebnisse werden gehasht und lokal gecacht)</p>
                         </div>
                         <input type="file" id="file-input" name="file" accept=".pdf" class="hidden">
                         <div id="file-info" class="hidden text-xs text-emerald-400 font-semibold bg-emerald-950/40 border border-emerald-800/40 px-3 py-1.5 rounded-lg flex items-center space-x-2">
@@ -142,7 +134,7 @@
                 <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3">
                     <div>
                         <label class="block text-xs font-medium text-slate-300 mb-1">Buchtitel (optional)</label>
-                        <input type="text" id="title" name="title" placeholder="Aus PDF-Metadaten" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-brand-500">
+                        <input type="text" id="title" name="title" placeholder="Aus Dateiname" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-brand-500">
                     </div>
                     <div>
                         <label class="block text-xs font-medium text-slate-300 mb-1">Autor / Herausgeber</label>
@@ -168,10 +160,10 @@
                         </select>
                     </div>
                     <div>
-                        <label class="block text-xs font-medium text-amber-300 mb-1">✨ KI-Übersetzung</label>
+                        <label class="block text-xs font-medium text-amber-300 mb-1">✨ Übersetzung (optional)</label>
                         <select id="translate-to" name="translate_to" class="w-full bg-amber-950/20 border border-amber-600/40 rounded-lg px-3 py-2 text-sm text-amber-200 font-medium focus:outline-none focus:border-amber-500">
-                            <option value="de" selected>🇩🇪 Nach Deutsch übersetzen</option>
-                            <option value="none">Keine Übersetzung (Original)</option>
+                            <option value="none" selected>Keine Übersetzung (Original)</option>
+                            <option value="de">🇩🇪 Nach Deutsch übersetzen</option>
                             <option value="en">🇬🇧 Nach Englisch übersetzen</option>
                             <option value="fr">🇫🇷 Französisch</option>
                         </select>
@@ -189,52 +181,52 @@
 
                     <div class="flex items-center space-x-2 text-xs text-slate-400">
                         <input type="checkbox" id="force-refresh" name="force_refresh" class="rounded border-slate-700 text-brand-500 focus:ring-0 w-3.5 h-3.5 bg-slate-800">
-                        <label for="force-refresh" class="cursor-pointer">OCR-Cache ignorieren</label>
+                        <label for="force-refresh" class="cursor-pointer">Cache ignorieren (neu extrahieren)</label>
                     </div>
                 </div>
 
                 <!-- Action Button -->
                 <button type="submit" id="submit-btn" disabled class="w-full py-4 bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-500 hover:to-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-semibold rounded-xl shadow-lg shadow-brand-500/20 transition-all flex items-center justify-center space-x-2 text-sm">
-                    <span>✨ Publishing-Workflow starten</span>
+                    <span>✨ In EPUB3 konvertieren</span>
                 </button>
             </form>
 
-            <!-- Agent Progress Tracker (Active while running) -->
+            <!-- Progress Tracker (Active while running) -->
             <div id="tracker-state" class="hidden py-6 space-y-6">
                 <div class="flex items-center justify-center space-x-3 text-center">
                     <div class="animate-spin rounded-full h-8 w-8 border-3 border-brand-500 border-t-transparent"></div>
                     <div>
-                        <h4 id="tracker-title" class="font-semibold text-slate-100 text-base">Publishing Director orchestriert...</h4>
-                        <p id="tracker-sub" class="text-xs text-slate-400">Spezialisierte Agenten analysieren und produzieren das Werk.</p>
+                        <h4 id="tracker-title" class="font-semibold text-slate-100 text-base">Konvertierung läuft...</h4>
+                        <p id="tracker-sub" class="text-xs text-slate-400">Dokument wird verarbeitet und validiert.</p>
                     </div>
                 </div>
 
-                <!-- Stepper -->
+                <!-- 5-Step Pipeline Stepper -->
                 <div class="grid grid-cols-2 md:grid-cols-5 gap-2 text-center text-xs">
-                    <div id="step-analyst" class="p-2.5 rounded-lg border border-slate-800 bg-slate-900/60 text-slate-400">
-                        <p class="font-semibold text-slate-300">1. Analyst</p>
-                        <p class="text-[10px]">Multimodal Layout</p>
+                    <div id="step-extract" class="p-2.5 rounded-lg border border-slate-800 bg-slate-900/60 text-slate-400">
+                        <p class="font-semibold text-slate-300">1. Extraktion</p>
+                        <p class="text-[10px]">OCR &amp; Bereinigung</p>
                     </div>
-                    <div id="step-editor" class="p-2.5 rounded-lg border border-slate-800 bg-slate-900/60 text-slate-400">
-                        <p class="font-semibold text-slate-300">2. Editor</p>
-                        <p class="text-[10px]">Canonical Model</p>
+                    <div id="step-structure" class="p-2.5 rounded-lg border border-slate-800 bg-slate-900/60 text-slate-400">
+                        <p class="font-semibold text-slate-300">2. Struktur</p>
+                        <p class="text-[10px]">Kapitel &amp; Fluss</p>
                     </div>
-                    <div id="step-designer" class="p-2.5 rounded-lg border border-slate-800 bg-slate-900/60 text-slate-400">
-                        <p class="font-semibold text-slate-300">3. Art Director</p>
-                        <p class="text-[10px]">Typo-Spezifikation</p>
+                    <div id="step-translate" class="p-2.5 rounded-lg border border-slate-800 bg-slate-900/60 text-slate-400">
+                        <p class="font-semibold text-slate-300">3. Übersetzung</p>
+                        <p class="text-[10px]">Glossar &amp; Treue</p>
                     </div>
-                    <div id="step-production" class="p-2.5 rounded-lg border border-slate-800 bg-slate-900/60 text-slate-400">
-                        <p class="font-semibold text-slate-300">4. Produktion</p>
-                        <p class="text-[10px]">Pandoc & EPUBCheck</p>
+                    <div id="step-build" class="p-2.5 rounded-lg border border-slate-800 bg-slate-900/60 text-slate-400">
+                        <p class="font-semibold text-slate-300">4. EPUB3-Bau</p>
+                        <p class="text-[10px]">Pandoc &amp; Cover</p>
                     </div>
-                    <div id="step-reviewer" class="p-2.5 rounded-lg border border-slate-800 bg-slate-900/60 text-slate-400">
-                        <p class="font-semibold text-slate-300">5. Reviewer</p>
-                        <p class="text-[10px]">E-Reader Viewport</p>
+                    <div id="step-gate" class="p-2.5 rounded-lg border border-slate-800 bg-slate-900/60 text-slate-400">
+                        <p class="font-semibold text-slate-300">5. Qualitäts-Gate</p>
+                        <p class="text-[10px]">Abdeckung &amp; EPUBCheck</p>
                     </div>
                 </div>
             </div>
 
-            <!-- Result Quality Dashboard (Active on completion) -->
+            <!-- Result Dashboard (Active on completion) -->
             <div id="result-state" class="hidden space-y-6">
 
                 <!-- Header Card -->
@@ -244,16 +236,16 @@
                         <div>
                             <div class="flex items-center space-x-2">
                                 <h3 id="res-title" class="font-bold text-base text-slate-100">Buchtitel</h3>
-                                <span id="approval-pill" class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Publikationsreif genehmigt</span>
+                                <span id="approval-pill" class="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Geprüft &amp; Freigegeben</span>
                             </div>
-                            <p id="res-meta" class="text-xs text-slate-400 mt-1">100 Seiten • 30 Bilder • 465 KB • Profil: Cookbook</p>
+                            <p id="res-meta" class="text-xs text-slate-400 mt-1">—</p>
                         </div>
                     </div>
 
                     <div class="flex items-center space-x-2">
                         <button id="btn-rework" onclick="triggerRework()" class="hidden px-4 py-2.5 bg-amber-600 hover:bg-amber-500 text-white font-medium text-xs rounded-lg shadow-md transition flex items-center space-x-1.5">
-                            <span>🛠️</span>
-                            <span>KI-Korrekturschleife starten</span>
+                            <span>🔄</span>
+                            <span>Aus Cache neu bauen</span>
                         </button>
                         <a id="btn-epub-download" href="#" download class="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs rounded-lg shadow-md transition flex items-center space-x-1.5">
                             <span>📥</span>
@@ -268,16 +260,16 @@
                 <!-- Telemetry & Metrics -->
                 <div class="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
                     <div class="p-3 bg-slate-950 border border-slate-800 rounded-xl">
-                        <span class="text-slate-400 block text-[10px]">Review-Iterationen</span>
-                        <span id="metric-iterations" class="font-bold text-slate-200 text-sm">1 Durchlauf</span>
+                        <span class="text-slate-400 block text-[10px]">Vorverarbeitung</span>
+                        <span id="metric-iterations" class="font-bold text-slate-200 text-sm">—</span>
                     </div>
                     <div class="p-3 bg-slate-950 border border-slate-800 rounded-xl">
-                        <span class="text-slate-400 block text-[10px]">EPUBCheck Validierung</span>
-                        <span id="metric-epubcheck" class="font-bold text-emerald-400 text-sm">Bestanden (0 Fehler)</span>
+                        <span class="text-slate-400 block text-[10px]">Qualitäts-Gate</span>
+                        <span id="metric-epubcheck" class="font-bold text-emerald-400 text-sm">EPUBCheck + Abdeckung</span>
                     </div>
                     <div class="p-3 bg-slate-950 border border-slate-800 rounded-xl">
-                        <span class="text-slate-400 block text-[10px]">Geschätzte API-Kosten</span>
-                        <span id="metric-cost" class="font-bold text-slate-200 text-sm">$0.000</span>
+                        <span class="text-slate-400 block text-[10px]">Übersetzungs-API</span>
+                        <span id="metric-cost" class="font-bold text-slate-200 text-sm">$0.00 (Lokal)</span>
                     </div>
                     <div class="p-3 bg-slate-950 border border-slate-800 rounded-xl">
                         <span class="text-slate-400 block text-[10px]">Calibre-Web Bibliothek</span>
@@ -288,18 +280,17 @@
                 <!-- Rendered E-Reader Viewport Previews -->
                 <div id="previews-section" class="space-y-3">
                     <div class="flex items-center justify-between">
-                        <h4 class="text-xs font-semibold uppercase tracking-wider text-slate-400">E-Reader Viewport Vorschau (Gerendert via WeasyPrint)</h4>
-                        <span class="text-[11px] text-slate-400">Verifiziertes Kindle / KOReader Seitenlayout</span>
+                        <h4 class="text-xs font-semibold uppercase tracking-wider text-slate-400">E-Reader Vorschau (echtes EPUB gerendert)</h4>
+                        <span class="text-[11px] text-slate-400">Stichproben aus den fertigen EPUB3-Kapiteln</span>
                     </div>
                     <div id="previews-gallery" class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                        <!-- Preview Images injected dynamically -->
                     </div>
                 </div>
 
                 <!-- Quality Findings Table -->
                 <div class="space-y-3">
                     <div class="flex items-center justify-between">
-                        <h4 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Korrektorat & Qualitäts-Befunde</h4>
+                        <h4 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Qualitäts-Befunde (Abdeckung, Zahlen &amp; EPUBCheck)</h4>
                         <span id="findings-count-badge" class="text-[11px] px-2 py-0.5 bg-slate-800 text-slate-300 rounded-full">0 Befunde</span>
                     </div>
                     <div class="overflow-x-auto border border-slate-800 rounded-xl bg-slate-950">
@@ -309,7 +300,7 @@
                                     <th class="p-3">Schweregrad</th>
                                     <th class="p-3">Kategorie</th>
                                     <th class="p-3">Beschreibung</th>
-                                    <th class="p-3">Korrektur-Status</th>
+                                    <th class="p-3">Status</th>
                                 </tr>
                             </thead>
                             <tbody id="findings-table-body" class="divide-y divide-slate-800 text-slate-300">
@@ -324,7 +315,7 @@
                 <!-- Back to form button -->
                 <div class="pt-2">
                     <button type="button" onclick="resetForm()" class="text-xs text-brand-400 hover:text-brand-300 hover:underline">
-                        ← Weiteres Buch publizieren
+                        ← Weiteres PDF konvertieren
                     </button>
                 </div>
             </div>
@@ -333,7 +324,7 @@
 
         <!-- Recent Publications History -->
         <div class="space-y-3">
-            <h3 class="text-sm font-semibold uppercase tracking-wider text-slate-400">Vergangene Publikationen</h3>
+            <h3 class="text-sm font-semibold uppercase tracking-wider text-slate-400">Letzte Konvertierungen</h3>
             <div id="history-list" class="space-y-2">
                 <div class="p-4 bg-slate-900/60 border border-slate-800 rounded-xl text-center text-xs text-slate-500">
                     Lade Historie...
@@ -347,30 +338,20 @@
     <div id="settings-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
         <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-lg w-full p-6 space-y-5 shadow-2xl">
             <div class="flex items-center justify-between border-b border-slate-800 pb-3">
-                <h3 class="font-bold text-base text-white">⚙️ Publishing-Agenten & OpenRouter</h3>
+                <h3 class="font-bold text-base text-white">⚙️ Übersetzung &amp; OpenRouter</h3>
                 <button onclick="toggleSettingsModal()" class="text-slate-400 hover:text-white">✕</button>
             </div>
 
             <div class="space-y-4 text-xs">
                 <div>
-                    <label class="block font-medium text-slate-300 mb-1">OpenRouter API-Key</label>
+                    <label class="block font-medium text-slate-300 mb-1">OpenRouter API-Key (optional für Übersetzungen)</label>
                     <input type="password" id="openrouter-key-input" placeholder="sk-or-v1-..." class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 font-mono focus:border-brand-500 focus:outline-none">
-                    <p class="text-[11px] text-slate-400 mt-1">Wird lokal im Browser gespeichert und für OpenRouter-Modelle verwendet.</p>
+                    <p class="text-[11px] text-slate-400 mt-1">Wird lokal im Browser gespeichert. Ohne Key nutzt die Übersetzung den Mistral-Fallback.</p>
                 </div>
 
                 <div>
-                    <label class="block font-medium text-slate-300 mb-1">Maximales Budget pro Buch ($ USD)</label>
+                    <label class="block font-medium text-slate-300 mb-1">Maximales API-Budget pro Buch ($ USD)</label>
                     <input type="number" id="budget-input" value="2.00" step="0.50" min="0.10" max="10.00" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 focus:border-brand-500 focus:outline-none">
-                </div>
-
-                <div class="p-3 bg-slate-950 rounded-lg border border-slate-800 space-y-1">
-                    <p class="font-semibold text-slate-300">Rollenkonfiguration (Standard):</p>
-                    <ul class="text-[11px] text-slate-400 space-y-0.5">
-                        <li>• <strong>Document Analyst:</strong> google/gemini-2.5-flash (Multimodal)</li>
-                        <li>• <strong>Structural Editor:</strong> google/gemini-2.5-flash</li>
-                        <li>• <strong>Art Director:</strong> google/gemini-2.5-flash</li>
-                        <li>• <strong>Visual Reviewer:</strong> google/gemini-2.5-flash (Multimodal Viewport)</li>
-                    </ul>
                 </div>
             </div>
 
@@ -394,7 +375,6 @@
         const historyList = document.getElementById('history-list');
         let currentTaskId = null;
 
-        // Drag & Drop
         dropZone.addEventListener('click', () => fileInput.click());
         ['dragenter', 'dragover'].forEach(event => {
             dropZone.addEventListener(event, (e) => {
@@ -425,10 +405,8 @@
             }
         }
 
-        // Settings Modal
         function toggleSettingsModal() {
-            const modal = document.getElementById('settings-modal');
-            modal.classList.toggle('hidden');
+            document.getElementById('settings-modal').classList.toggle('hidden');
         }
 
         function saveSettings() {
@@ -442,20 +420,18 @@
         let pollInterval = null;
 
         function setStepperStage(stage) {
-            const steps = ['analyst', 'editor', 'designer', 'production', 'reviewer'];
+            const steps = ['extract', 'structure', 'translate', 'build', 'gate'];
             const stageMap = {
-                'analyst': 0,
-                'ocr': 0,
                 'starting': 0,
                 'init': 0,
-                'editor': 1,
-                'translator': 1,
+                'analyst': 0,
+                'ocr': 0,
                 'rework': 1,
-                'designer': 2,
+                'editor': 1,
+                'translator': 2,
                 'production': 3,
                 'proofreader': 4,
                 'reviewer': 4,
-                'director': 4,
                 'done': 5
             };
 
@@ -476,7 +452,7 @@
 
         function startPolling(taskId) {
             if (pollInterval) clearInterval(pollInterval);
-            
+
             pollInterval = setInterval(async () => {
                 try {
                     const res = await fetch(`/api/tasks/${taskId}`);
@@ -485,13 +461,9 @@
                         throw new Error(`Serverfehler (${res.status})`);
                     }
                     const task = await res.json();
-                    
-                    if (task.stage) {
-                        setStepperStage(task.stage);
-                    }
-                    if (task.message) {
-                        document.getElementById('tracker-sub').textContent = task.message;
-                    }
+
+                    if (task.stage) setStepperStage(task.stage);
+                    if (task.message) document.getElementById('tracker-sub').textContent = task.message;
 
                     if (task.status === 'completed') {
                         clearInterval(pollInterval);
@@ -511,44 +483,33 @@
             }, 1200);
         }
 
-        // Form Submit
         pubForm.addEventListener('submit', async (e) => {
             e.preventDefault();
             if (!fileInput.files.length) return;
 
             const formData = new FormData(pubForm);
-            
-            // Add stored settings
             const storedKey = localStorage.getItem('openrouter_key');
             if (storedKey) formData.set('openrouter_key', storedKey);
             const storedBudget = localStorage.getItem('publishing_budget');
             if (storedBudget) formData.set('max_budget', storedBudget);
 
-            // UI state
             pubForm.classList.add('hidden');
             trackerState.classList.remove('hidden');
             resultState.classList.add('hidden');
             setStepperStage('starting');
-            document.getElementById('tracker-title').textContent = "Publishing Director orchestriert...";
-            document.getElementById('tracker-sub').textContent = "Dokument wird übertragen und analysiert...";
+            document.getElementById('tracker-title').textContent = "PDF wird in EPUB3 konvertiert...";
+            document.getElementById('tracker-sub').textContent = "Dokument wird übertragen und extrahiert...";
 
             try {
-                const response = await fetch('/api/convert', {
-                    method: 'POST',
-                    body: formData
-                });
-
+                const response = await fetch('/api/convert', { method: 'POST', body: formData });
                 const resText = await response.text();
                 let data;
                 try {
                     data = JSON.parse(resText);
-                } catch (e) {
+                } catch (err) {
                     throw new Error(resText || `Serverfehler (${response.status})`);
                 }
-
-                if (!response.ok) {
-                    throw new Error(data.detail || 'Fehler beim Publishing-Workflow');
-                }
+                if (!response.ok) throw new Error(data.detail || 'Fehler bei der Konvertierung');
 
                 if (data.status === 'completed' && data.result) {
                     displayResult(data.result);
@@ -557,7 +518,6 @@
                 } else {
                     displayResult(data);
                 }
-
             } catch (err) {
                 alert('Fehler: ' + err.message);
                 pubForm.classList.remove('hidden');
@@ -571,8 +531,8 @@
             resultState.classList.remove('hidden');
 
             document.getElementById('res-title').textContent = data.title;
-            document.getElementById('res-meta').textContent = `${data.pages} Seiten • ${data.images} Abbildungen • ${data.size_kb} KB • Modus: ${data.mode ? data.mode.toUpperCase() : 'PROFESSIONAL'}`;
-            
+            document.getElementById('res-meta').textContent = `${data.pages} Seiten • ${data.images} Abbildungen • ${data.size_kb} KB • Profil: ${data.profile || 'cookbook'}`;
+
             document.getElementById('btn-epub-download').href = data.epub_url;
             document.getElementById('btn-md-download').href = data.md_url;
 
@@ -582,20 +542,26 @@
             const btnRework = document.getElementById('btn-rework');
 
             if (data.approved) {
-                pill.textContent = "Publikationsreif genehmigt";
+                pill.textContent = "Geprüft & Freigegeben";
                 pill.className = "text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30";
                 banner.className = "p-5 rounded-xl border border-emerald-500/30 bg-emerald-950/20 flex flex-col md:flex-row items-start md:items-center justify-between gap-4";
                 icon.textContent = "🎉";
                 btnRework.classList.add('hidden');
             } else {
-                pill.textContent = "Nachbesserung empfohlen";
+                pill.textContent = "Befunde prüfen";
                 pill.className = "text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30";
                 banner.className = "p-5 rounded-xl border border-amber-500/30 bg-amber-950/20 flex flex-col md:flex-row items-start md:items-center justify-between gap-4";
                 icon.textContent = "⚠️";
                 btnRework.classList.remove('hidden');
             }
 
-            document.getElementById('metric-iterations').textContent = `${data.review_iterations || 1} Durchlauf/Zyklen`;
+            const preproc = data.preprocessing_report;
+            if (preproc && preproc.removed_lines_count !== undefined) {
+                document.getElementById('metric-iterations').textContent = `${preproc.removed_lines_count} Zeilen bereinigt`;
+            } else {
+                document.getElementById('metric-iterations').textContent = "Bereinigt";
+            }
+
             if (data.metrics && data.metrics.estimated_cost_usd) {
                 document.getElementById('metric-cost').textContent = `$${data.metrics.estimated_cost_usd.toFixed(4)}`;
             } else {
@@ -603,7 +569,6 @@
             }
             document.getElementById('metric-calibre').textContent = data.calibre_added ? "✅ Importiert" : "Nicht importiert";
 
-            // Render Preview Gallery
             const gallery = document.getElementById('previews-gallery');
             gallery.innerHTML = '';
             if (data.preview_images && data.preview_images.length) {
@@ -619,11 +584,20 @@
                 document.getElementById('previews-section').classList.add('hidden');
             }
 
-            // Findings Table
             const tbody = document.getElementById('findings-table-body');
             const countBadge = document.getElementById('findings-count-badge');
             const findings = data.findings || [];
             countBadge.textContent = `${findings.length} Befunde`;
+
+            const epubErrors = findings.filter(f => f.category === 'technical' && f.severity === 'critical');
+            const epubCheckEl = document.getElementById('metric-epubcheck');
+            if (epubErrors.length === 0) {
+                epubCheckEl.textContent = "Bestanden (0 Fehler)";
+                epubCheckEl.className = "font-bold text-emerald-400 text-sm";
+            } else {
+                epubCheckEl.textContent = `${epubErrors.length} Fehler`;
+                epubCheckEl.className = "font-bold text-rose-400 text-sm";
+            }
 
             if (findings.length === 0) {
                 tbody.innerHTML = '<tr><td colspan="4" class="p-4 text-center text-emerald-400">✅ Alle Qualitäts-Gates bestanden. Keine Beanstandungen.</td></tr>';
@@ -634,8 +608,7 @@
                     else if (f.severity === "major") sevClass = "bg-amber-500/20 text-amber-300 border border-amber-500/30";
                     else if (f.severity === "minor") sevClass = "bg-blue-500/20 text-blue-300 border border-blue-500/30";
 
-                    const statusText = f.resolved ? `<span class="text-emerald-400 font-semibold">✓ Behoben: ${f.resolution_note || ''}</span>` : `<span class="text-slate-400">Offen</span>`;
-
+                    const statusText = f.resolved ? `<span class="text-emerald-400 font-semibold">✓ Behoben</span>` : `<span class="text-slate-400">Hinweis</span>`;
                     return `
                         <tr class="hover:bg-slate-900/40 transition">
                             <td class="p-3"><span class="px-2 py-0.5 rounded text-[10px] font-semibold ${sevClass}">${f.severity.toUpperCase()}</span></td>
@@ -655,20 +628,19 @@
             trackerState.classList.remove('hidden');
             resultState.classList.add('hidden');
             setStepperStage('rework');
-            document.getElementById('tracker-title').textContent = "Publishing Director führt KI-Korrekturschleife aus...";
-            document.getElementById('tracker-sub').textContent = "Mängel werden gezielt behoben, Typografie angepasst und neu validiert.";
+            document.getElementById('tracker-title').textContent = "EPUB wird aus Cache neu gebaut...";
+            document.getElementById('tracker-sub').textContent = "Struktur, Typografie und Qualitäts-Gates werden neu ausgeführt.";
 
             const formData = new FormData();
             const storedKey = localStorage.getItem('openrouter_key');
             if (storedKey) formData.set('openrouter_key', storedKey);
+            const profSelect = document.getElementById('profile');
+            if (profSelect) formData.set('profile', profSelect.value);
             const transSelect = document.getElementById('translate-to');
             if (transSelect) formData.set('translate_to', transSelect.value);
 
             try {
-                const res = await fetch(`/api/rework/${currentTaskId}`, {
-                    method: 'POST',
-                    body: formData
-                });
+                const res = await fetch(`/api/rework/${currentTaskId}`, { method: 'POST', body: formData });
                 const resText = await res.text();
                 let data;
                 try {
@@ -676,19 +648,13 @@
                 } catch(e) {
                     throw new Error(resText || `Serverfehler (${res.status})`);
                 }
-                if (!res.ok) {
-                    throw new Error(data.detail || 'Fehler bei der Nachbesserung');
-                }
+                if (!res.ok) throw new Error(data.detail || 'Fehler beim Neu-Bau');
 
-                if (data.task_id) {
-                    startPolling(data.task_id);
-                } else if (data.status === 'completed' && data.result) {
-                    displayResult(data.result);
-                } else {
-                    displayResult(data);
-                }
+                if (data.task_id) startPolling(data.task_id);
+                else if (data.status === 'completed' && data.result) displayResult(data.result);
+                else displayResult(data);
             } catch(err) {
-                alert('Korrektur-Fehler: ' + err.message);
+                alert('Fehler: ' + err.message);
                 trackerState.classList.add('hidden');
                 resultState.classList.remove('hidden');
             }
@@ -707,7 +673,7 @@
                 const res = await fetch('/api/history');
                 const history = await res.json();
                 if (!history.length) {
-                    historyList.innerHTML = '<div class="p-4 bg-slate-900/60 border border-slate-800 rounded-xl text-center text-xs text-slate-500">Noch keine Publikationen durchgeführt.</div>';
+                    historyList.innerHTML = '<div class="p-4 bg-slate-900/60 border border-slate-800 rounded-xl text-center text-xs text-slate-500">Noch keine Konvertierungen durchgeführt.</div>';
                     return;
                 }
 
@@ -716,7 +682,7 @@
                         <div class="space-y-0.5">
                             <div class="flex items-center space-x-2">
                                 <span class="font-semibold text-xs text-slate-200">${item.title}</span>
-                                ${item.approved ? '<span class="text-[9px] bg-emerald-500/20 text-emerald-300 px-1.5 py-0.5 rounded">Genehmigt</span>' : '<span class="text-[9px] bg-amber-500/20 text-amber-300 px-1.5 py-0.5 rounded">Review</span>'}
+                                ${item.approved ? '<span class="text-[9px] bg-emerald-500/20 text-emerald-300 px-1.5 py-0.5 rounded">Freigegeben</span>' : '<span class="text-[9px] bg-amber-500/20 text-amber-300 px-1.5 py-0.5 rounded">Prüfen</span>'}
                                 ${item.cached ? '<span class="text-[9px] bg-blue-500/20 text-blue-300 px-1.5 py-0.5 rounded">Cache</span>' : ''}
                             </div>
                             <p class="text-[11px] text-slate-400">${item.pages} Seiten • ${item.images} Bilder • ${item.size_kb} KB • Profil: ${item.profile}</p>
@@ -733,7 +699,6 @@
             }
         }
 
-        // Init
         document.addEventListener('DOMContentLoaded', () => {
             const storedKey = localStorage.getItem('openrouter_key');
             if (storedKey) document.getElementById('openrouter-key-input').value = storedKey;

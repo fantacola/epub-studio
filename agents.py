@@ -1,16 +1,13 @@
 """
-Specialized Publishing Agents:
-1. Document Analyst (Heading Outline & Structure Normalization)
-2. Structural Editor (Canonical Document Transformation & Lossless Recipe Parsing)
-3. Art Director (Design Specification & Typography)
-4. Visual Quality Reviewer (Multimodal Inspection of Rendered EPUB Pages)
-5. Literary & Technical Translator (Glossary-Aware Chunk Translation with Verification)
+Document Structuring & Translation Components:
+1. Structural Editor (Canonical Document Transformation & Lossless Recipe Parsing)
+2. Deterministic Structure Normalization (Chapter/H1 Normalization & Outline Alignment)
+3. Literary & Technical Translator (Glossary-Aware Chunk Translation with Verification)
 """
 import concurrent.futures
 import os
 import re
-from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 import requests
 
@@ -18,7 +15,6 @@ from models import (
     BlockType,
     CanonicalDocument,
     ContentBlock,
-    DesignSpecification,
     FindingCategory,
     IngredientItem,
     PublicationMetadata,
@@ -29,155 +25,132 @@ from models import (
 )
 from openrouter import BudgetExceededError, OpenRouterClient
 from processor import preprocess_pages
-from renderer import VisualRenderer
 
 TECH_FILENAME_RE = re.compile(r'^img-\d+\.(?:jpe?g|png|webp)$', re.IGNORECASE)
 
 
-class DocumentAnalystAgent:
+def _clean_heading_text(text: str) -> str:
+    cleaned = text.strip()
+    if cleaned.startswith("**") and cleaned.endswith("**") and len(cleaned) > 4:
+        cleaned = cleaned[2:-2].strip()
+    elif cleaned.startswith("__") and cleaned.endswith("__") and len(cleaned) > 4:
+        cleaned = cleaned[2:-2].strip()
+    return re.sub(r'\s+', ' ', cleaned)
+
+
+def _section_word_count(sec: Section) -> int:
+    total = 0
+    for b in sec.blocks:
+        parts: List[str] = []
+        if b.text:
+            parts.append(b.text)
+        if b.items:
+            parts.extend(b.items)
+        if b.recipe_title:
+            parts.append(b.recipe_title)
+        if b.ingredients:
+            parts.extend(ing.raw_text for ing in b.ingredients)
+        if b.instructions:
+            parts.extend(b.instructions)
+        if b.recipe_notes:
+            parts.append(b.recipe_notes)
+        if b.recipe_references:
+            parts.append(b.recipe_references)
+        if b.table_headers:
+            parts.extend(b.table_headers)
+        if b.table_rows:
+            for row in b.table_rows:
+                parts.extend(row)
+        total += len(re.findall(r'\w+', " ".join(parts)))
+    return total
+
+
+def normalize_document_structure(
+    doc: CanonicalDocument,
+    pdf_outline: Optional[List[Tuple[int, str]]] = None,
+) -> CanonicalDocument:
     """
-    Document Analyst: Normalizes the document's heading hierarchy using deterministic
-    outline alignment and an optional single LLM pass over the compact heading list.
+    Deterministically normalizes document structure for clean EPUB pagination:
+    - Drops empty synthetic root wrapper section when real sections follow.
+    - Strips markdown bold wrappers from headings.
+    - Aligns matching headings with embedded PDF outline levels.
+    - Demotes non-chapter H1s (individual recipes, lone figures, short consecutive
+      front-matter blocks) to H2 so Pandoc --split-level=1 only splits true chapters.
+    - Compresses skipped heading levels.
     """
-    def __init__(self, client: Optional[OpenRouterClient] = None, model: str = "google/gemini-2.5-flash"):
-        self.client = client
-        self.model = model
+    if len(doc.sections) >= 2 and not doc.sections[0].blocks and doc.sections[0].title == doc.metadata.title:
+        doc.sections.pop(0)
 
-    @staticmethod
-    def _clean_heading_text(text: str) -> str:
-        cleaned = text.strip()
-        if cleaned.startswith("**") and cleaned.endswith("**") and len(cleaned) > 4:
-            cleaned = cleaned[2:-2].strip()
-        elif cleaned.startswith("__") and cleaned.endswith("__") and len(cleaned) > 4:
-            cleaned = cleaned[2:-2].strip()
-        return re.sub(r'\s+', ' ', cleaned)
+    outline_map: Dict[str, int] = {}
+    outline_h1_titles: Set[str] = set()
+    if pdf_outline:
+        for lvl, title in pdf_outline:
+            key = _clean_heading_text(title).lower()
+            clamped = max(1, min(lvl, 4))
+            if key and key not in outline_map:
+                outline_map[key] = clamped
+            if clamped == 1 and key:
+                outline_h1_titles.add(key)
 
-    def normalize_heading_outline(
-        self,
-        doc: CanonicalDocument,
-        pdf_outline: Optional[List[Tuple[int, str]]] = None
-    ) -> Dict[str, Any]:
-        outline_map: Dict[str, int] = {}
-        if pdf_outline:
-            for lvl, title in pdf_outline:
-                key = self._clean_heading_text(title).lower()
-                if key and key not in outline_map:
-                    outline_map[key] = max(1, min(lvl, 4))
+    # Clean bold wrappers & align with PDF outline
+    for s_idx, sec in enumerate(doc.sections):
+        sec.title = _clean_heading_text(sec.title)
+        key = sec.title.lower()
+        if key in outline_map and (s_idx > 0 or len(doc.sections) == 1):
+            sec.level = outline_map[key]
+        sec.level = max(1, min(sec.level, 4))
 
-        # 1. Deterministic pass: clean bold wrappers, align with PDF outline, compress levels
-        for s_idx, sec in enumerate(doc.sections):
-            sec.title = self._clean_heading_text(sec.title)
-            if sec.title.lower() in outline_map and s_idx > 0:
-                sec.level = outline_map[sec.title.lower()]
-            sec.level = max(1, min(sec.level, 4))
+        for b in sec.blocks:
+            if b.type == BlockType.HEADING and b.text:
+                b.text = _clean_heading_text(b.text)
+                b.level = max(2, min(b.level or 3, 4))
 
-            for b in sec.blocks:
-                if b.type == BlockType.HEADING and b.text:
-                    b.text = self._clean_heading_text(b.text)
-                    b.level = max(1, min(b.level or 3, 4))
+    # Generic non-chapter H1 demotion (prevents fragmented recipe/figure/front-matter pages)
+    word_counts = [_section_word_count(sec) for sec in doc.sections]
+    for idx in range(1, len(doc.sections)):
+        sec = doc.sections[idx]
+        if sec.level != 1:
+            continue
+        if sec.title.lower() in outline_h1_titles:
+            continue
 
-        # Compress skipped heading levels
-        last_level = 1
-        for s_idx, sec in enumerate(doc.sections):
-            if s_idx > 0 and sec.level > last_level + 1:
-                sec.level = last_level + 1
-            last_level = sec.level
-            sec_last = sec.level
-            for b in sec.blocks:
-                if b.type == BlockType.HEADING:
-                    lvl = b.level or (sec_last + 1)
-                    if lvl > sec_last + 1:
-                        lvl = sec_last + 1
-                    b.level = max(2, min(lvl, 4))
-                    sec_last = b.level
+        wc = word_counts[idx]
+        has_recipe = any(b.type == BlockType.RECIPE for b in sec.blocks)
+        all_recipes = bool(sec.blocks) and all(b.type == BlockType.RECIPE for b in sec.blocks)
+        recipe_lead = has_recipe and len(sec.blocks) <= 2 and sec.blocks[0].type == BlockType.RECIPE
+        has_figure = any(b.type == BlockType.FIGURE for b in sec.blocks)
 
-        headings_summary: List[Dict[str, Any]] = []
-        refs: List[Tuple[str, int, int]] = []
-        for s_idx, sec in enumerate(doc.sections):
-            if s_idx > 0:  # Never demote the root document section
-                headings_summary.append({"idx": len(headings_summary), "level": sec.level, "text": sec.title[:140]})
-                refs.append(("section", s_idx, -1))
-            for b_idx, b in enumerate(sec.blocks):
-                if b.type == BlockType.HEADING and b.text:
-                    headings_summary.append({"idx": len(headings_summary), "level": b.level or 3, "text": b.text[:140]})
-                    refs.append(("block", s_idx, b_idx))
+        if all_recipes or recipe_lead:
+            sec.level = 2
+            continue
 
-        demoted = 0
-        adjusted = 0
+        if has_figure and wc < 35:
+            sec.level = 2
+            continue
 
-        # 2. Optional single LLM pass over the compact heading list (up to 120 items)
-        if self.client and self.client.has_key() and headings_summary:
-            try:
-                sample = headings_summary[:120]
-                prompt = (
-                    f"Publication: '{doc.metadata.title}' (Type: {doc.metadata.doc_type}).\n"
-                    "Review these extracted headings. Identify any false-positive headings (e.g. normal sentences, "
-                    "page artifacts, or body fragments) to demote to regular paragraphs, and normalize genuine heading levels (1..4).\n"
-                    "Return JSON: {\"headings\": [{\"idx\": int, \"keep_as_heading\": bool, \"level\": int}]}.\n\n"
-                    f"Headings:\n{sample}"
-                )
-                res = self.client.call_structured_json(
-                    messages=[{"role": "user", "content": prompt}],
-                    model=self.model,
-                    temperature=0.1
-                )
-                decisions = {
-                    item["idx"]: item
-                    for item in (res.get("headings") or [])
-                    if isinstance(item, dict) and "idx" in item
-                }
-                # Apply updates to blocks and sections safely (demote sections by merging into predecessor)
-                sections_to_merge = set()
-                for idx, (kind, s_idx, b_idx) in enumerate(refs):
-                    dec = decisions.get(idx)
-                    if not dec:
-                        continue
-                    keep = dec.get("keep_as_heading", True)
-                    new_lvl = max(1, min(int(dec.get("level", 2)), 4))
-                    if kind == "block":
-                        blk = doc.sections[s_idx].blocks[b_idx]
-                        if not keep:
-                            blk.type = BlockType.PARAGRAPH
-                            blk.level = None
-                            demoted += 1
-                        elif blk.level != new_lvl:
-                            blk.level = max(2, new_lvl)
-                            adjusted += 1
-                    elif kind == "section":
-                        if not keep:
-                            sections_to_merge.add(s_idx)
-                        elif doc.sections[s_idx].level != new_lvl:
-                            doc.sections[s_idx].level = new_lvl
-                            adjusted += 1
+        has_child_h2 = idx + 1 < len(doc.sections) and doc.sections[idx + 1].level >= 2
+        prev_is_short_or_sub = word_counts[idx - 1] < 150 or doc.sections[idx - 1].level >= 2
+        if wc < 110 and not has_child_h2 and prev_is_short_or_sub:
+            sec.level = 2
 
-                if sections_to_merge:
-                    new_sections: List[Section] = []
-                    for s_idx, sec in enumerate(doc.sections):
-                        if s_idx in sections_to_merge and new_sections:
-                            prev_sec = new_sections[-1]
-                            if sec.title.strip():
-                                prev_sec.blocks.append(ContentBlock(
-                                    type=BlockType.PARAGRAPH,
-                                    text=sec.title,
-                                    source_ref=sec.blocks[0].source_ref if sec.blocks else None
-                                ))
-                            prev_sec.blocks.extend(sec.blocks)
-                            demoted += 1
-                        else:
-                            new_sections.append(sec)
-                    doc.sections = new_sections
+    # Compress skipped heading levels
+    if doc.sections:
+        doc.sections[0].level = 1
+    last_level = 1
+    for s_idx, sec in enumerate(doc.sections):
+        if s_idx > 0 and sec.level > last_level + 1:
+            sec.level = last_level + 1
+        last_level = sec.level
+        sec_last = sec.level
+        for b in sec.blocks:
+            if b.type == BlockType.HEADING:
+                lvl = b.level or (sec_last + 1)
+                if lvl > sec_last + 1:
+                    lvl = sec_last + 1
+                b.level = max(2, min(lvl, 4))
+                sec_last = b.level
 
-            except BudgetExceededError as e:
-                print(f"[DocumentAnalyst] Budget cap reached during outline normalization: {e}")
-            except Exception as e:
-                print(f"[DocumentAnalyst] Warning during outline normalization: {e}")
-
-        return {
-            "total_headings": len(headings_summary),
-            "pdf_outline_entries": len(pdf_outline or []),
-            "demoted": demoted,
-            "adjusted": adjusted
-        }
+    return doc
 
 
 class StructuralEditorAgent:
@@ -574,132 +547,6 @@ class StructuralEditorAgent:
                 break
 
         return collected, idx - start_idx
-
-
-class ArtDirectorAgent:
-    """
-    Selects or adapts an optimal typography & layout design specification for the publication.
-    """
-    def __init__(self, client: Optional[OpenRouterClient] = None, model: str = "google/gemini-2.5-flash"):
-        self.client = client
-        self.model = model
-
-    def determine_design_specification(self, metadata: PublicationMetadata, sample_text: str) -> DesignSpecification:
-        profile = "cookbook" if "recipe" in metadata.title.lower() or metadata.doc_type == "cookbook" else "general"
-
-        if self.client and self.client.has_key():
-            try:
-                prompt = (
-                    f"Publication: '{metadata.title}' by {metadata.author} (Type: {metadata.doc_type})\n"
-                    "Select the best typography profile among: 'cookbook', 'general', 'novel', 'technical', 'compact'.\n"
-                    "Return JSON with keys: 'profile', 'font_scale' (0.9 to 1.1), 'line_height' (1.4 to 1.6), 'accent_color' (hex like #2563eb or null)."
-                )
-                res = self.client.call_structured_json(
-                    messages=[{"role": "user", "content": prompt}],
-                    model=self.model,
-                    temperature=0.1
-                )
-                prof = res.get("profile", profile)
-                if prof in ("cookbook", "general", "novel", "technical", "compact"):
-                    profile = prof
-                return DesignSpecification(
-                    profile=profile,
-                    font_scale=max(0.85, min(1.25, float(res.get("font_scale", 1.0)))),
-                    line_height=max(1.2, min(1.8, float(res.get("line_height", 1.45)))),
-                    accent_color=res.get("accent_color")
-                )
-            except BudgetExceededError as e:
-                print(f"[ArtDirector] Budget cap reached, using default design profile: {e}")
-            except Exception as e:
-                print(f"[ArtDirector] Using default design profile due to: {e}")
-
-        return DesignSpecification(profile=profile, font_scale=1.0, line_height=1.45)
-
-
-class VisualQualityReviewerAgent:
-    """
-    Independent Multimodal Visual Quality Reviewer: Inspects rendered EPUB screenshots
-    and compares them against source PDF pages when available.
-    """
-    def __init__(self, client: Optional[OpenRouterClient] = None, model: str = "google/gemini-2.5-flash"):
-        self.client = client
-        self.model = model
-
-    def inspect_rendered_pages(
-        self,
-        rendered_pages: List[Path],
-        original_pdf_pages: Optional[List[Path]] = None
-    ) -> List[QualityFinding]:
-        findings: List[QualityFinding] = []
-        if not rendered_pages:
-            return findings
-
-        for p in rendered_pages:
-            if p.exists() and p.stat().st_size < 1000:
-                findings.append(QualityFinding(
-                    severity=Severity.MAJOR,
-                    category=FindingCategory.VISUAL_QUALITY,
-                    description=f"Gerenderte Seite {p.name} ist verdächtig klein oder leer.",
-                    evidence=f"Dateigröße: {p.stat().st_size} Bytes"
-                ))
-
-        if self.client and self.client.has_key():
-            epub_images = [
-                b64 for p in rendered_pages[:3]
-                if (b64 := VisualRenderer.file_to_base64(p))
-            ]
-            pdf_images = [
-                b64 for p in (original_pdf_pages or [])[:2]
-                if (b64 := VisualRenderer.file_to_base64(p))
-            ]
-            all_images = epub_images + pdf_images
-            if all_images:
-                try:
-                    source_note = (
-                        f" The first {len(epub_images)} image(s) are rendered EPUB pages (intro, recipes/tables, figures); "
-                        f"the remaining {len(pdf_images)} image(s) are original source PDF pages."
-                        if pdf_images
-                        else f" These {len(epub_images)} image(s) are rendered EPUB pages (intro, recipes/tables, figures)."
-                    )
-                    prompt = (
-                        "You are an expert typography and visual book reviewer inspecting E-Reader page screenshots."
-                        f"{source_note}\n"
-                        "Evaluate:\n"
-                        "1. Are there orphaned headings (headings at the bottom without content)?\n"
-                        "2. Is text spacing natural (no excessive gaps or broken tables/lists)?\n"
-                        "3. Are recipe ingredients formatted in compact, readable lists without missing items?\n"
-                        "4. If source PDF pages are included, are there obvious missing content blocks or layout regressions?\n"
-                        "Return JSON with key 'findings' (list of objects with: 'severity' ('critical'/'major'/'minor'), "
-                        "'category', 'description', 'recommended_action'). If visual quality is excellent, return {\"findings\": []}."
-                    )
-                    messages = [{
-                        "role": "user",
-                        "content": self.client.build_multimodal_content(prompt, images_base64=all_images)
-                    }]
-                    res = self.client.call_structured_json(
-                        messages=messages,
-                        model=self.model,
-                        temperature=0.1
-                    )
-                    items = res if isinstance(res, list) else (res.get("findings", []) if isinstance(res, dict) else [])
-                    for item in items:
-                        sev = str(item.get("severity", "minor")).lower()
-                        severity_val = (
-                            Severity.CRITICAL if sev == "critical"
-                            else (Severity.MAJOR if sev == "major" else Severity.MINOR)
-                        )
-                        findings.append(QualityFinding(
-                            severity=severity_val,
-                            category=FindingCategory.VISUAL_QUALITY,
-                            description=item.get("description", "Visuelle Auffälligkeit im E-Reader-Viewport"),
-                            recommended_action=item.get("recommended_action")
-                        ))
-                except BudgetExceededError as e:
-                    print(f"[VisualReviewer] Budget cap reached, skipping LLM inspection: {e}")
-                except Exception as e:
-                    print(f"[VisualReviewer] LLM inspection error: {e}")
-
-        return findings
 
 
 LANG_MAP = {

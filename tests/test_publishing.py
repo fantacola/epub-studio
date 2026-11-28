@@ -29,7 +29,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from agents import StructuralEditorAgent, clean_translation_response
+from agents import StructuralEditorAgent, clean_translation_response, normalize_document_structure
 from models import (
     BlockType,
     CanonicalDocument,
@@ -483,6 +483,89 @@ class TestPublishingSystem(unittest.TestCase):
             for p in pngs:
                 self.assertTrue(p.exists())
                 self.assertGreater(p.stat().st_size, 1000)
+
+    def test_h1_chapter_normalization_eliminates_fragmented_pages(self):
+        """
+        Verifies empty synthetic root removal and demotion of consecutive short front-matter H1s,
+        lone-figure H1s, and single-recipe H1s to H2 while genuine chapters stay H1.
+        """
+        from models import IngredientItem
+        doc = CanonicalDocument(
+            metadata=PublicationMetadata(title="Mein Buch", author="Autor", language="de", doc_type="cookbook"),
+            sections=[
+                Section(title="Mein Buch", level=1, blocks=[]),
+                Section(title="**Vorwort**", level=1, blocks=[
+                    ContentBlock(type=BlockType.PARAGRAPH, text="Kurze Vorbemerkung zum Buch.")
+                ]),
+                Section(title="**Hinweis**", level=1, blocks=[
+                    ContentBlock(type=BlockType.PARAGRAPH, text="Noch ein kurzer Hinweis.")
+                ]),
+                Section(title="Titelbild", level=1, blocks=[
+                    ContentBlock(type=BlockType.FIGURE, image_id="img-0.jpeg")
+                ]),
+                Section(title="Hauptkapitel Suppen", level=1, blocks=[
+                    ContentBlock(type=BlockType.PARAGRAPH, text=" ".join(["Suppenwissen"] * 130))
+                ]),
+                Section(title="Tomatensuppe", level=1, blocks=[
+                    ContentBlock(
+                        type=BlockType.RECIPE,
+                        recipe_title="Tomatensuppe",
+                        ingredients=[IngredientItem(raw_text="500 g Tomaten", name="Tomaten")],
+                        instructions=["Tomaten kochen und pürieren."],
+                    )
+                ]),
+            ],
+        )
+        normalize_document_structure(doc)
+        titles_levels = [(s.title, s.level) for s in doc.sections]
+        self.assertEqual(titles_levels[0], ("Vorwort", 1))
+        self.assertEqual(titles_levels[1], ("Hinweis", 2))
+        self.assertEqual(titles_levels[2], ("Titelbild", 2))
+        self.assertEqual(titles_levels[3], ("Hauptkapitel Suppen", 1))
+        self.assertEqual(titles_levels[4], ("Tomatensuppe", 2))
+
+    def test_heading_group_couples_heading_with_first_element(self):
+        """
+        Verifies headings couple with compact paragraphs (<=420 chars) and compact ingredient
+        lists (<=8 items) inside ::: {.heading-group}, while huge paragraphs are NOT trapped.
+        """
+        from models import IngredientItem
+        long_para = " ".join(["Langtext"] * 90)
+        sec = Section(
+            title="Kapitel",
+            level=1,
+            blocks=[
+                ContentBlock(type=BlockType.HEADING, level=3, text="Kurzer Abschnitt"),
+                ContentBlock(type=BlockType.PARAGRAPH, text="Erster kompakter Absatz."),
+                ContentBlock(type=BlockType.HEADING, level=3, text="Langer Abschnitt"),
+                ContentBlock(type=BlockType.PARAGRAPH, text=long_para),
+                ContentBlock(
+                    type=BlockType.RECIPE,
+                    recipe_title="Schnelles Dressing",
+                    ingredients=[IngredientItem(raw_text="30 ml Olivenöl", name="Olivenöl")],
+                    instructions=["Alles gut verquirlen."],
+                ),
+            ],
+        )
+        doc = CanonicalDocument(metadata=self.metadata, sections=[sec])
+        md = doc.to_markdown()
+        self.assertIn("::: {.heading-group}\n### Kurzer Abschnitt\n\nErster kompakter Absatz.\n:::", md)
+        self.assertNotIn("::: {.heading-group}\n### Langer Abschnitt", md)
+        self.assertIn("### Langer Abschnitt\n\n" + long_para, md)
+        self.assertIn("::: {.heading-group}\n### Schnelles Dressing\n\n- 30 ml Olivenöl\n:::", md)
+        self.assertIn("Alles gut verquirlen.", md)
+
+    def test_css_prevents_lonely_graphics_and_double_page_breaks(self):
+        """Verifies all CSS profiles enforce max-height: 55vh on img, orphans/widows, and no H1 page-break-before."""
+        root = Path(__file__).parent.parent
+        css_files = [root / "epub.css"] + sorted((root / "profiles").glob("*.css"))
+        self.assertEqual(len(css_files), 6)
+        for css_path in css_files:
+            content = css_path.read_text(encoding="utf-8")
+            self.assertIn("max-height: 55vh;", content, f"Missing max-height in {css_path.name}")
+            self.assertIn("orphans: 2;", content, f"Missing orphans in {css_path.name}")
+            self.assertIn("widows: 2;", content, f"Missing widows in {css_path.name}")
+            self.assertNotIn("page-break-before: always;", content.split(".page-break")[0], f"Unexpected page-break-before on h1 in {css_path.name}")
 
 
 if __name__ == "__main__":

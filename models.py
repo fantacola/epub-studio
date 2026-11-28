@@ -183,12 +183,34 @@ class CanonicalDocument(BaseModel):
             sec_heading = "#" * max(1, min(section.level, 6))
             lines.append(f"{sec_heading} {section.title}\n")
 
-            for b in section.blocks:
+            idx = 0
+            blocks = section.blocks
+            n_blocks = len(blocks)
+            while idx < n_blocks:
+                b = blocks[idx]
                 if b.type == BlockType.HEADING:
                     if not (b.text and b.text.strip()):
+                        idx += 1
                         continue
                     h_level = "#" * max(1, min(b.level or 2, 6))
-                    lines.append(f'\n::: {{.heading-group}}\n{h_level} {b.text}\n:::\n')
+                    next_b = blocks[idx + 1] if idx + 1 < n_blocks else None
+                    if next_b and next_b.type == BlockType.PARAGRAPH and next_b.text and len(next_b.text) <= 420:
+                        lines.append(f'\n::: {{.heading-group}}\n{h_level} {b.text}\n\n{next_b.text}\n:::\n')
+                        idx += 2
+                        continue
+                    if next_b and next_b.type == BlockType.LIST and next_b.items and 1 <= len(next_b.items) <= 5:
+                        list_lines = []
+                        for li_idx, item in enumerate(next_b.items):
+                            prefix = f"{li_idx + 1}." if next_b.is_ordered else "-"
+                            list_lines.append(f"{prefix} {item}")
+                        lines.append(
+                            f'\n::: {{.heading-group}}\n{h_level} {b.text}\n\n' + "\n".join(list_lines) + "\n:::\n"
+                        )
+                        idx += 2
+                        continue
+                    lines.append(f'\n{h_level} {b.text}\n')
+                    idx += 1
+                    continue
 
                 elif b.type == BlockType.PARAGRAPH:
                     if b.text:
@@ -196,21 +218,35 @@ class CanonicalDocument(BaseModel):
 
                 elif b.type == BlockType.LIST:
                     if b.items:
-                        for idx, item in enumerate(b.items):
-                            prefix = f"{idx + 1}." if b.is_ordered else "-"
+                        for li_idx, item in enumerate(b.items):
+                            prefix = f"{li_idx + 1}." if b.is_ordered else "-"
                             lines.append(f"{prefix} {item}")
                         lines.append("")
 
                 elif b.type == BlockType.RECIPE:
                     r_lines = ['\n::: {.recipe-container}']
-                    if b.recipe_title:
-                        r_lines.append(f'::: {{.heading-group}}\n### {b.recipe_title}\n:::')
-
-                    if b.recipe_yield:
-                        r_lines.append(f'*Ertrag / Portionen: {b.recipe_yield}*\n')
 
                     if b.recipe_elements:
-                        for elem in b.recipe_elements:
+                        elem_start = 0
+                        if b.recipe_title:
+                            first_elem = b.recipe_elements[0] if b.recipe_elements else None
+                            if first_elem and first_elem.get("kind") == "ingredients" and 1 <= len(first_elem.get("items") or []) <= 8:
+                                grp = [f'::: {{.heading-group}}\n### {b.recipe_title}\n']
+                                if b.recipe_yield:
+                                    grp.append(f'*Ertrag / Portionen: {b.recipe_yield}*\n')
+                                for item in first_elem["items"]:
+                                    grp.append(f'- {item}')
+                                grp.append(':::\n')
+                                r_lines.append("\n".join(grp))
+                                elem_start = 1
+                            else:
+                                r_lines.append(f'### {b.recipe_title}\n')
+                                if b.recipe_yield:
+                                    r_lines.append(f'*Ertrag / Portionen: {b.recipe_yield}*\n')
+                        elif b.recipe_yield:
+                            r_lines.append(f'*Ertrag / Portionen: {b.recipe_yield}*\n')
+
+                        for elem in b.recipe_elements[elem_start:]:
                             kind = elem.get("kind")
                             if kind == "ingredients":
                                 items = elem.get("items") or []
@@ -231,7 +267,25 @@ class CanonicalDocument(BaseModel):
                                 if text:
                                     r_lines.append(f'::: {{.recipe-ref}}\n{text}\n:::\n')
                     else:
-                        if b.ingredients:
+                        ing_rendered_in_group = False
+                        if b.recipe_title:
+                            if b.ingredients and 1 <= len(b.ingredients) <= 8:
+                                grp = [f'::: {{.heading-group}}\n### {b.recipe_title}\n']
+                                if b.recipe_yield:
+                                    grp.append(f'*Ertrag / Portionen: {b.recipe_yield}*\n')
+                                for ing in b.ingredients:
+                                    grp.append(f'- {ing.raw_text}')
+                                grp.append(':::\n')
+                                r_lines.append("\n".join(grp))
+                                ing_rendered_in_group = True
+                            else:
+                                r_lines.append(f'### {b.recipe_title}\n')
+                                if b.recipe_yield:
+                                    r_lines.append(f'*Ertrag / Portionen: {b.recipe_yield}*\n')
+                        elif b.recipe_yield:
+                            r_lines.append(f'*Ertrag / Portionen: {b.recipe_yield}*\n')
+
+                        if b.ingredients and not ing_rendered_in_group:
                             for ing in b.ingredients:
                                 r_lines.append(f'- {ing.raw_text}')
                             r_lines.append('')
@@ -268,8 +322,7 @@ class CanonicalDocument(BaseModel):
                         fig_md = ['\n::: {.composite-figure}', img_md]
                         if b.composite_subcomponents:
                             for sub in b.composite_subcomponents:
-                                if not any(w in sub.lower() for w in ("vergleichsdemonstration", "beispielabbildung", "interne notiz")):
-                                    fig_md.append(f'\n*{sub}*')
+                                fig_md.append(f'\n*{sub}*')
                         fig_md.append(':::\n')
                         lines.append("\n".join(fig_md))
                     else:
@@ -304,5 +357,7 @@ class CanonicalDocument(BaseModel):
 
                 elif b.type == BlockType.PAGE_BREAK:
                     lines.append('\n::: {.page-break}\n:::\n')
+
+                idx += 1
 
         return "\n".join(lines)

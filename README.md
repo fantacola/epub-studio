@@ -1,33 +1,31 @@
-# EPUB Studio — Digital Publishing Pipeline
+# EPUB Studio — PDF to Reflowable EPUB3 Converter
 
-A general-purpose digital publishing system that transforms raw PDF OCR manuscripts into standards-compliant reflowable EPUB 3 publications using deterministic preprocessing, pure Pandoc Markdown serialization, and verifiable quality gates.
+A clean, verifiable PDF-to-EPUB3 converter focused on zero content loss, smooth page flow, and modern e-reader typography.
 
-Powered by **Mistral OCR**, **OpenRouter**, **Pandoc 3.x**, **WeasyPrint**, and **EPUBCheck**.
+Powered by **Mistral OCR**, **Poppler (`pdftotext` / `pdftohtml`)**, **OpenRouter** (optional translation), **Pandoc 3.x**, **WeasyPrint** (previews), and **EPUBCheck**.
 
 ---
 
-## Key Features
+## Pipeline Overview
 
-- **Deterministic Preprocessing (`processor.py`)**:
-  - Statistical running header/footer elimination (>30% page occurrence with masked digits) and standalone page-number removal.
-  - Static printed Table of Contents stripping.
-  - Line-break de-hyphenation (preserving suspended hyphens) and cross-page paragraph merging.
-  - Embedded PDF outline extraction via `pdftohtml -xml`.
-- **Canonical Semantic Model & Pure Markdown (`models.py`, `agents.py`)**:
-  - Lossless, sequence-preserving recipe parsing (unitless ingredients, short steps, and multi-paragraph recipes stay intact in original order).
-  - Native Pandoc fenced divs (`::: {.recipe-container}`, `::: {.heading-group}`, `::: {.table-container}`) and Markdown pipe tables without raw HTML injection.
-  - Clean `alt` attributes for uncaptioned figures and automatic cover image generation from PDF page 1.
-  - Single-pass heading outline normalization via `DocumentAnalystAgent` and terminology-consistent `TranslatorAgent` with length-anomaly checks and failure reporting.
-- **Verifiable Quality Gates (`quality.py`, `renderer.py`)**:
-  - **Content Coverage & Reading Order Gate**: Extracts body text directly from the packaged EPUB and checks word-multiset coverage and token sequence order against the cleaned source.
-  - **Numerical Integrity Gate**: Verifies temperatures, percentages, and quantities directly against the final EPUB text (including translated books).
-  - **Real EPUB Visual Review**: Unpacks the generated EPUB, renders diverse sample chapters (intro, recipes/tables, figures) via WeasyPrint + `pdftoppm`, and inspects them alongside source PDF pages.
-  - **EPUBCheck Validation**: Validates final EPUB3 compliance.
-  - **API Budget Enforcement**: `OpenRouterClient` enforces `max_budget_usd` before requests.
-- **5 Typography Profiles (`profiles/*.css`, `orchestrator.py`)**:
-  - `cookbook`, `general`, `novel`, `technical`, `compact`, with dynamic Art Director overrides (`line_height`, `font_scale`, `accent_color`) compiled directly into the packaged EPUB stylesheet.
-- **Task-Accurate Rework & Locking (`main.py`)**:
-  - Tasks store `source_hash` in `history.json` with thread-safe atomic writes so rework always reloads the exact source OCR.
+1. **Extraction**:
+   - **Mistral OCR** (`mistral_ocr`, default) for complex layouts, scans, and tables, or **local digital PDF text layer** (`text_layer`) via `pdftotext` + `pdftohtml` + `pdfimages` at zero API cost.
+   - SHA-256 cached results so rebuilds and translations never re-run OCR.
+2. **Deterministic Preprocessing (`processor.py`)**:
+   - Generic statistical running header/footer removal (>30% page threshold, never strips `#` headings or prose sentences, logs every removed line).
+   - Static printed TOC stripping, soft/line-break de-hyphenation, and cross-page paragraph merging.
+3. **Structuring & Pagination Flow (`agents.py`, `models.py`)**:
+   - Lossless, sequence-preserving recipe parser (`recipe_elements`).
+   - Chapter/H1 normalization (`normalize_document_structure`) demotes isolated recipes, lone figures, and short consecutive front-matter sections to H2 so Pandoc `--split-level=1` only starts new files on true chapters.
+   - Real `.heading-group` coupling binds headings to their first compact paragraph or ingredient list (`<= 8` items).
+   - Pure Pandoc Markdown output (zero raw HTML) with contextual `alt` attributes.
+4. **Quality Gates (`quality.py`)**:
+   - **OPF Spine Order & Per-Section Coverage**: Checks every heading, spine sequence order (LIS), section word coverage, and missing contiguous paragraphs.
+   - **Frequency-Based Numerical Integrity**: Verifies temperatures, percentages, and quantities using `Counter` frequencies against the final EPUB text.
+   - **Independent `pdftotext` Ground Truth**: Cross-checks digital PDFs directly against Poppler's raw text layer.
+   - **EPUBCheck**: Validates EPUB3 compliance.
+5. **Typography (`epub.css`, `profiles/*.css`)**:
+   - 5 reflowable profiles (`cookbook`, `general`, `novel`, `technical`, `compact`) with `orphans: 2; widows: 2`, `max-height: 55vh` on images (no lonely full-page graphics), and no forced alignment/hyphens overriding e-reader settings.
 
 ---
 
@@ -35,7 +33,7 @@ Powered by **Mistral OCR**, **OpenRouter**, **Pandoc 3.x**, **WeasyPrint**, and 
 
 ```bash
 cp .env.example .env
-docker compose up -d --build
+DOCKER_BUILDKIT=0 docker compose up -d --build
 ```
 
 Web UI: `http://localhost:5002`
@@ -45,5 +43,5 @@ Web UI: `http://localhost:5002`
 ## Regression Testing
 
 ```bash
-docker compose exec pdf2epub python3 -m unittest discover -s tests -v
+docker exec pdf2epub python3 -m unittest discover -s tests -v
 ```
